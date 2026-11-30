@@ -6,6 +6,7 @@
 <title>랜덤매칭 | Birdie</title>
 <link rel="icon" href="data:," />
 <link rel="stylesheet" href="./style.css" />
+<link rel="stylesheet" href="./theme.css" />
 <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -31,6 +32,76 @@ const CHECKIN_REF = window.REFS.checkin;
 const RESTWISH_REF = window.REFS.restwish;
 
 // ---------- helpers ----------
+// ---------- 리디자인 컴포넌트 (겉모습 전용 — 로직과 무관) ----------
+function BirdMascot({ className }) {
+  return (
+    <svg className={className} viewBox="0 0 240 230" fill="none" aria-hidden="true">
+      <ellipse cx="112" cy="214" rx="62" ry="8" fill="#2B63D9" opacity=".10" />
+      {/* 라켓 */}
+      <g transform="rotate(24 176 70)">
+        <ellipse cx="176" cy="52" rx="30" ry="38" fill="#fff" stroke="#1F4FC4" strokeWidth="5" />
+        <g stroke="#9DB8F0" strokeWidth="2">
+          <path d="M156 34h40M152 50h48M154 66h44M164 22v62M176 16v72M188 22v62" />
+        </g>
+        <path d="M176 90v44" stroke="#1F4FC4" strokeWidth="9" strokeLinecap="round" />
+        <path d="M176 112v22" stroke="#6FA0FF" strokeWidth="9" strokeLinecap="round" />
+      </g>
+      {/* 몸통 */}
+      <path d="M112 38c-44 0-72 30-72 70 0 46 30 80 72 80s72-34 72-80c0-40-28-70-72-70z" fill="#fff" stroke="#1F4FC4" strokeWidth="5.5" />
+      {/* 머리 깃 */}
+      <path d="M100 40c-6-14-2-26 4-32M114 38c0-14 6-24 14-28M126 42c8-10 18-14 26-12" stroke="#2B63D9" strokeWidth="6" strokeLinecap="round" fill="none" />
+      {/* 날개(왼쪽) */}
+      <path d="M44 118c-18 2-26 18-22 34 14-2 26-8 32-20" fill="#BFD6FF" stroke="#1F4FC4" strokeWidth="5" strokeLinejoin="round" />
+      {/* 날개(라켓 잡은 쪽) */}
+      <path d="M170 104c14-4 24 4 24 14 0 10-10 16-24 14" fill="#BFD6FF" stroke="#1F4FC4" strokeWidth="5" strokeLinejoin="round" />
+      {/* 얼굴 */}
+      <path d="M72 100q10-12 22 0M126 100q10-12 22 0" stroke="#1B2B6B" strokeWidth="6" strokeLinecap="round" fill="none" />
+      <ellipse cx="66" cy="124" rx="13" ry="9" fill="#FFB8C4" opacity=".8" />
+      <ellipse cx="154" cy="124" rx="13" ry="9" fill="#FFB8C4" opacity=".8" />
+      <path d="M96 118c0-8 8-12 14-12s14 4 14 12c0 10-8 18-14 18s-14-8-14-18z" fill="#FFA63D" stroke="#E5841A" strokeWidth="3" />
+      <path d="M102 124c4 6 14 6 18 0" stroke="#C25A2A" strokeWidth="3" strokeLinecap="round" fill="none" />
+      {/* 발 */}
+      <path d="M88 188c-2 8 2 14 8 14M128 188c2 8-2 14-8 14" stroke="#FFA63D" strokeWidth="7" strokeLinecap="round" />
+    </svg>
+  );
+}
+function BirdLogoMark() {
+  return (
+    <svg width="46" height="40" viewBox="0 0 46 40" fill="none" aria-hidden="true">
+      <path d="M23 5C11 5 4 13 4 22c0 9 8 15 19 15s19-6 19-15C42 13 35 5 23 5z" fill="#fff" stroke="#2B63D9" strokeWidth="3" />
+      <path d="M20 5c-1-4 0-6 2-7M27 5c1-4 3-5 6-5" stroke="#2B63D9" strokeWidth="3" strokeLinecap="round" />
+      <path d="M14 20q2.5-3 5 0M27 20q2.5-3 5 0" stroke="#1B2B6B" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+      <circle cx="11" cy="26" r="3" fill="#FFB8C4" /><circle cx="35" cy="26" r="3" fill="#FFB8C4" />
+      <ellipse cx="23" cy="25.2" rx="3" ry="3.4" fill="#FFA63D" />
+    </svg>
+  );
+}
+function strHashV(str) { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
+function Avatar({ name, side, size }) {
+  const h = strHashV(String(name || "?"));
+  const skins = ["#FFE0CC", "#FDD5BA", "#F9CBA7", "#FFE8D6"];
+  const hairs = ["#2B2A33", "#3A2A22", "#5A3A2A", "#1E1E26", "#6B4630"];
+  const skin = skins[h % skins.length], hair = hairs[(h >> 3) % hairs.length];
+  const style = (h >> 6) % 4; // 0 짧은머리 1 단발 2 올림머리 3 긴머리
+  const cls = "bm-av " + (side === "B" ? "b" : "a");
+  return (
+    <svg className={cls} style={size ? { width: size, height: size } : null} viewBox="0 0 64 64" aria-hidden="true">
+      {style === 3 && <path d="M12 58c-2-24 2-44 20-44s22 20 20 44z" fill={hair} />}
+      {style === 1 && <path d="M13 44c-3-22 3-34 19-34s22 12 19 34c-4 4-8-2-8-2H21s-4 6-8 2z" fill={hair} />}
+      {style === 2 && <circle cx="44" cy="12" r="7" fill={hair} />}
+      <path d="M10 64c0-10 9-14 22-14s22 4 22 14z" fill="#fff" />
+      <path d="M27 48h10v6c-2 2-8 2-10 0z" fill={skin} />
+      <ellipse cx="32" cy="32" rx="15" ry="16" fill={skin} />
+      {style !== 3 && style !== 1 && <path d="M16 30c0-12 7-18 17-18s15 7 15 18c-4-6-10-9-16-9s-12 3-16 9z" fill={hair} />}
+      {style === 1 && <path d="M16 31c0-12 6-17 17-17s14 6 15 17c-5-5-9-7-16-7s-11 2-16 7z" fill={hair} />}
+      {style === 3 && <path d="M16 31c0-12 6-17 17-17s14 6 15 17c-5-5-9-7-16-7s-11 2-16 7z" fill={hair} />}
+      <circle cx="26" cy="34" r="1.9" fill="#2B2A33" /><circle cx="38" cy="34" r="1.9" fill="#2B2A33" />
+      <ellipse cx="22" cy="39" rx="3" ry="2" fill="#FF9FAF" opacity=".55" /><ellipse cx="42" cy="39" rx="3" ry="2" fill="#FF9FAF" opacity=".55" />
+      <path d="M28 41q4 3.500 8 0" stroke="#B2584A" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+    </svg>
+  );
+}
+
 const pKey = (a, b) => [a, b].sort().join("|");
 
 function buildHistory() {
@@ -3501,30 +3572,41 @@ function App() {
 
   return (
     <div className="min-h-screen bg-white text-stone-900 pb-24 font-sans">
-      <TopHeader title="🎲 랜덤매칭" subtitle="오늘 코트 매칭을 만들어봐요" />
-
-      <section className="px-5 max-w-2xl mx-auto mb-4 flex items-center justify-between">
-        <div className="flex gap-3 text-xs text-stone-500">
-          <span>참석 <b className="text-stone-800">{activePlayers.length}</b>명{players.length > activePlayers.length && <span className="text-amber-600"> (먼저 간 {players.length - activePlayers.length}명 제외)</span>}</span>
-          <span>·</span>
-          <span>코트 <b className="text-stone-800">{numCourts}</b>면</span>
-          {Object.values(courtMatches).some((m) => m && !m.done) && (
-            <>
-              <span>·</span>
-              <span><b className="text-stone-800">{Object.values(courtMatches).filter((m) => m && !m.done).length}</b>경기 진행중</span>
-            </>
-          )}
+      <header className="bm-hero">
+        <div className="bm-topbar">
+          <a href="./match.html?tab=attend" className="bm-logo"><BirdLogoMark /><b className="headfont">BIRDIE</b></a>
+          <div className="bm-chips">
+            <DateSwitcher />
+            <button
+              onClick={adminOn ? adminLock : tryAdminUnlock}
+              className={`text-[12px] font-bold px-3.5 py-2 rounded-full border shrink-0 ${adminOn ? "text-white border-transparent" : "text-stone-500 border-stone-200 bg-white"}`}
+              style={adminOn ? { backgroundColor: "var(--bc-blue)" } : {}}
+            >
+              {adminOn ? "🔓 관리자" : "🔒 관리자"}
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0"><DateSwitcher />
-        <button
-          onClick={adminOn ? adminLock : tryAdminUnlock}
-          className={`text-[11px] px-3 py-1.5 rounded-full border shrink-0 ${
-            adminOn ? "text-white border-transparent" : "text-stone-400 border-stone-200"
-          }`}
-          style={adminOn ? { backgroundColor: "var(--bc-blue)" } : {}}
-        >
-          {adminOn ? "🔓 관리자" : "🔒 관리자"}
-        </button>
+        <div className="bm-hero-text">
+          <h1 className="bm-title headfont">
+            {tab === "attend" ? <>오늘의<br />참석 체크</> : tab === "results" ? <>경기<br />기록</> : tab === "ranking" ? <>우리 클럽<br />랭킹</> : <>오늘의<br />랜덤 매칭</>}
+          </h1>
+          <p className="bm-sub">함께 즐겁게, 공평하게!</p>
+        </div>
+        <BirdMascot className="bm-mascot floaty" />
+      </header>
+
+      <section className="px-4 max-w-2xl mx-auto mb-4">
+        <div className="bm-banner">
+          <svg className="ico" viewBox="0 0 48 48" fill="#fff" aria-hidden="true"><circle cx="17" cy="16" r="6" /><circle cx="33" cy="17" r="5" opacity=".85" /><path d="M5 40c.8-8 6-12 12-12s11 4 12 12z" /><path d="M31 29c6-1 11 2 12 11H33c-.2-4-1-8-2-11z" opacity=".85" /></svg>
+          <div className="txt">
+            총 {activePlayers.length}명 참여 · {numCourts}코트 운영
+            <small>
+              {players.length > activePlayers.length ? `먼저 간 ${players.length - activePlayers.length}명 제외 · ` : ""}
+              {Object.values(courtMatches).filter((m) => m && !m.done).length > 0 ? `${Object.values(courtMatches).filter((m) => m && !m.done).length}경기 진행중` : "아직 시작 전이에요"}
+            </small>
+          </div>
+          <span className="sep" />
+          <span className="pill">{Object.values(courtMatches).some((m) => m && !m.done) ? "✓ 매칭 완료" : "대기 중"}</span>
         </div>
         {adminOn && (
           <button
@@ -4052,13 +4134,13 @@ function App() {
             )}
           </div>
 
-          <div className="flex rounded-xl border p-1 gap-1" style={{ borderColor: "var(--bc-line)", backgroundColor: "#F8FAFC" }}>
+          <div className="bm-seg">
             {[["auto", "🎲 자동매칭"], ["plan", "📋 대진표"], ["friendly", "🎈 친선"], ["next", "⏭️ 다음게임"]].map(([k, label]) => (
               <button
                 key={k}
                 onClick={() => setMatchView(k)}
-                className="flex-1 rounded-lg py-2 text-sm font-semibold transition"
-                style={matchView === k ? { backgroundColor: "var(--bc-navy)", color: "#fff" } : { color: "#7C8494" }}
+                className="flex-1 rounded-2xl py-2.5 text-[13px] font-bold transition"
+                style={matchView === k ? { backgroundColor: "var(--bc-blue)", color: "#fff", boxShadow: "0 6px 14px rgba(43,99,217,.28)" } : { color: "#6C7A99" }}
               >
                 {label}
               </button>
@@ -4604,20 +4686,21 @@ function App() {
             const bWinDone = m && m.done && Number(m.scoreB) > Number(m.scoreA);
             return (
               <div key={courtNum} className="rise-in bc-card overflow-hidden">
-                <div className="px-4 py-2.5 flex justify-between items-center" style={{ background: "linear-gradient(135deg, #223A5E 0%, #16233D 100%)" }}>
-                  <span className="text-white text-[11px] font-bold uppercase tracking-[0.15em]">코트 {courtNum} {lockedCourts.includes(courtNum) && "🔒"}{courtNum > numCourts && " (마무리 중)"}</span>
-                  <div className="flex items-center gap-2">
+                <div className="bm-courthead">
+                  <span className="bm-courtpill">COURT {String(courtNum).padStart(2, "0")} {lockedCourts.includes(courtNum) && "🔒"}{courtNum > numCourts && " (마무리 중)"}</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="bm-doubles">복식</span>
                     {m && m.done && <span className="bc-badge2 bc-badge2-done">종료</span>}
                     {m && !m.done && <span className="bc-badge2 bc-badge2-playing">🟢 경기중</span>}
                     {!m && <span className="bc-badge2 bc-badge2-empty">비어있음</span>}
                     {adminOn && lockedCourts.includes(courtNum) && (
-                      <button onClick={() => toggleCourtLock(courtNum)} className="text-white/80 text-[10px] normal-case tracking-normal underline underline-offset-2">잠금해제</button>
+                      <button onClick={() => toggleCourtLock(courtNum)} className="text-stone-400 text-[11px] normal-case tracking-normal underline underline-offset-2">잠금해제</button>
                     )}
                     {adminOn && !lockedCourts.includes(courtNum) && courtNum <= numCourts && (
-                      <button onClick={() => toggleCourtLock(courtNum)} className="text-white/80 text-[10px] normal-case tracking-normal underline underline-offset-2">🔒 잠그기</button>
+                      <button onClick={() => toggleCourtLock(courtNum)} className="text-stone-400 text-[11px] normal-case tracking-normal underline underline-offset-2">🔒 잠그기</button>
                     )}
                     {adminOn && !lockedCourts.includes(courtNum) && courtNum <= numCourts && numCourts > 1 && (
-                      <button onClick={() => changeCourtCount(numCourts - 1)} className="text-white/80 text-[10px] normal-case tracking-normal underline underline-offset-2">코트 닫기</button>
+                      <button onClick={() => changeCourtCount(numCourts - 1)} className="text-stone-400 text-[11px] normal-case tracking-normal underline underline-offset-2">코트 닫기</button>
                     )}
                   </div>
                 </div>
@@ -4684,19 +4767,25 @@ function App() {
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-2 gap-2 px-4 py-4">
-                      <div className={`bc-team-a rounded-xl p-3 ${aWinDone ? "ring-2 ring-offset-1" : ""}`} style={aWinDone ? { "--tw-ring-color": "var(--bc-blue)" } : {}}>
-                        <p className="bc-team-label-a text-[10px] font-bold tracking-widest mb-2 flex items-center gap-1">🔵 A팀 {aWinDone && <span>🏆</span>}</p>
-                        <p className="text-sm font-semibold leading-tight truncate mb-1">{m.teamA[0].name}{scoreTag(m.teamA[0].id)}{m.captainId === m.teamA[0].id && <span className="text-[10px] font-bold ml-1" style={{ color: "var(--bc-blue)" }}>🖊️ 기록담당</span>}</p>
-                        <p className="text-sm font-semibold leading-tight truncate">{m.teamA[1].name}{scoreTag(m.teamA[1].id)}{m.captainId === m.teamA[1].id && <span className="text-[10px] font-bold ml-1" style={{ color: "var(--bc-blue)" }}>🖊️ 기록담당</span>}</p>
-                      </div>
-                      <div className={`bc-team-b rounded-xl p-3 ${bWinDone ? "ring-2 ring-offset-1" : ""}`} style={bWinDone ? { "--tw-ring-color": "var(--bc-orange)" } : {}}>
-                        <p className="bc-team-label-b text-[10px] font-bold tracking-widest mb-2 flex items-center gap-1">🟠 B팀 {bWinDone && <span>🏆</span>}</p>
-                        <p className="text-sm font-semibold leading-tight truncate mb-1">{m.teamB[0].name}{scoreTag(m.teamB[0].id)}{m.captainId === m.teamB[0].id && <span className="text-[10px] font-bold ml-1" style={{ color: "var(--bc-blue)" }}>🖊️ 기록담당</span>}</p>
-                        <p className="text-sm font-semibold leading-tight truncate">{m.teamB[1].name}{scoreTag(m.teamB[1].id)}{m.captainId === m.teamB[1].id && <span className="text-[10px] font-bold ml-1" style={{ color: "var(--bc-blue)" }}>🖊️ 기록담당</span>}</p>
-                      </div>
+                    <div className="px-4 pt-2 pb-3 space-y-1.5">
+                      {[["A", m.teamA, aWinDone], ["B", m.teamB, bWinDone]].map(([sd, team, win], si) => (
+                        <React.Fragment key={sd}>
+                          <div className={`bm-team ${sd === "A" ? "a" : "b"} ${win ? "win" : ""}`} style={win ? { color: sd === "A" ? "var(--bc-blue)" : "var(--bc-orange)" } : {}}>
+                            <span className="tag">{sd}팀{win ? " 🏆" : ""}</span>
+                            <div className="bm-players">
+                              {team.map((pl) => (
+                                <div key={pl.id} className="bm-player">
+                                  <Avatar name={pl.name} side={sd} />
+                                  <span className="nm">{pl.name}{scoreTag(pl.id)}</span>
+                                  {m.captainId === pl.id && <span className="sub">🖊️ 기록담당</span>}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                          {si === 0 && <p className="bm-vs">VS</p>}
+                        </React.Fragment>
+                      ))}
                     </div>
-                    <p className="text-center text-[10px] text-stone-400 -mt-2 mb-1">VS</p>
                     <div className="flex items-center justify-center gap-3 pb-4">
                       <NumberSelect
                         value={m.scoreA === "" ? null : Number(m.scoreA)}
@@ -4926,6 +5015,22 @@ function App() {
             );
           });
           })()}
+
+          {!meetingEndedToday && ((emptyCourtNums.length > 0 && waitingPlayers.length >= 4) || (adminOn && Object.values(courtMatches).some((c) => c && !c.done && c.date === todayStr() && !c.friendly))) && (
+            <div className="pt-2 pb-2">
+              {emptyCourtNums.length > 0 && waitingPlayers.length >= 4 ? (
+                <button onClick={() => startAllEmptyCourts()} disabled={batchStarting} className="bm-bigbtn tap-scale">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h10a4 4 0 0 1 4 4M4 16h5M20 16l-3-3M20 16l-3 3M17 8l3-3M17 8l3 3M14 16h6" /></svg>
+                  {batchStarting ? "매칭 만드는 중..." : `랜덤 매칭 시작 (빈 코트 ${emptyCourtNums.length}개)`}
+                </button>
+              ) : (
+                <button onClick={rematchAll} disabled={batchStarting} className="bm-bigbtn tap-scale">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11a8 8 0 0 0-14-4M4 4v4h4M4 13a8 8 0 0 0 14 4M20 20v-4h-4" /></svg>
+                  {batchStarting ? "매칭 만드는 중..." : "랜덤 매칭 다시하기"}
+                </button>
+              )}
+            </div>
+          )}
 
           </>)}
 

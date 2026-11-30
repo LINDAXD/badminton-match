@@ -1,0 +1,92 @@
+/* theme.css — Birdie 리디자인 (파스텔 블루 + 네이비, 코랄 B팀). style.css 다음에 불러와서 덮어써요. 기능/로직은 전혀 건드리지 않아요. */
+:root{
+  --bc-navy:#0E1E4A; --bc-blue:#2B63D9; --bc-blue-soft:#EAF1FF; --bc-blue-pale:#F4F8FF;
+  --bc-line:#E2EAF8; --bc-sub:#6C7A99; --bc-orange:#F26B5B; --bc-coral-soft:#FFE9E5;
+  --bc-shadow:0 8px 24px rgba(43,99,217,.10), 0 2px 6px rgba(14,30,74,.05);
+}
+html{ -webkit-text-size-adjust:100%; }
+body{ background:#fff; color:#0E1E4A; font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif; }
+.headfont{ font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif; font-weight:900; letter-spacing:-.03em; }
+
+/* 카드 */
+.bc-card{ background:#fff; border:1px solid var(--bc-line); border-radius:24px; box-shadow:var(--bc-shadow); }
+.bc-badge2{ display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; }
+.bc-badge2-playing{ background:#E6F7EC; color:#15803D; }
+.bc-badge2-done{ background:#EEF1F7; color:#64708A; }
+.bc-badge2-empty{ background:var(--bc-blue-soft); color:var(--bc-blue); }
+
+/* 버튼 */
+.bc-btn-lg{ min-height:52px; border-radius:18px; font-weight:800; border:0; }
+.bc-btn-cta{ background:linear-gradient(135deg,#3C78F0,#2457CF); color:#fff; box-shadow:0 8px 18px rgba(43,99,217,.28); }
+.bc-btn-primary{ background:linear-gradient(135deg,#17306E,#0E1E4A); color:#fff; box-shadow:0 8px 18px rgba(14,30,74,.25); }
+.tap-scale{ transition:transform .12s ease; } .tap-scale:active{ transform:scale(.97); }
+
+/* 팀 박스: A=블루, B=코랄 */
+.bc-team-a{ background:var(--bc-blue-soft); border:1.5px solid #CFE0FF; color:#0E1E4A; border-radius:20px; }
+.bc-team-b{ background:var(--bc-coral-soft); border:1.5px solid #FFD0C8; color:#0E1E4A; border-radius:20px; }
+.bc-team-label-a{ color:var(--bc-blue); } .bc-team-label-b{ color:#D8503F; }
+
+/* 히어로 */
+.bm-hero{ position:relative; overflow:hidden; padding:14px 20px 8px; max-width:42rem; margin:0 auto; }
+.bm-hero::before{ content:""; position:absolute; right:-70px; top:40px; width:340px; height:260px; border-radius:50%; background:radial-gradient(circle at 40% 40%, #E8F0FF 0%, #F3F7FF 60%, rgba(255,255,255,0) 72%); z-index:0; }
+.bm-hero>*{ position:relative; z-index:1; }
+.bm-topbar{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.bm-logo{ display:flex; align-items:center; gap:8px; text-decoration:none; color:var(--bc-blue); }
+.bm-logo b{ font-size:23px; letter-spacing:.01em; font-weight:900; color:var(--bc-blue); }
+.bm-chips{ display:flex; align-items:center; gap:8px; }
+.bm-chip button, .bm-chip{ border-radius:999px !important; }
+.bm-title{ font-size:clamp(34px,9.6vw,46px); line-height:1.13; font-weight:900; color:var(--bc-navy); letter-spacing:-.045em; margin-top:18px; }
+.bm-sub{ margin-top:10px; font-size:15px; color:var(--bc-sub); font-weight:600; }
+.bm-mascot{ position:absolute; right:-6px; top:46px; width:min(46vw,210px); z-index:1; }
+.bm-hero-text{ position:relative; z-index:2; padding-right:34%; min-height:150px; }
+
+/* 요약 배너 */
+.bm-banner{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 16px 0; max-width:calc(42rem - 32px); padding:14px 14px 14px 18px; border-radius:26px; color:#fff; background:linear-gradient(135deg,#3F7BF2 0%,#2457CF 100%); box-shadow:0 12px 26px rgba(43,99,217,.30); }
+@media (min-width:700px){ .bm-banner{ margin-left:auto; margin-right:auto; } }
+.bm-banner .ico{ width:42px; height:42px; flex:none; }
+.bm-banner .txt{ white-space:nowrap; font-size:clamp(14px,4.1vw,19px); font-weight:900; letter-spacing:-.02em; line-height:1.25; }
+.bm-banner .txt small{ display:block; font-size:11px; font-weight:700; opacity:.85; letter-spacing:0; }
+.bm-banner .pill{ flex:none; white-space:nowrap; display:inline-flex; align-items:center; gap:6px; background:rgba(255,255,255,.92); color:var(--bc-blue); font-weight:800; font-size:12.5px; padding:8px 12px; border-radius:999px; }
+.bm-banner .sep{ width:1px; align-self:stretch; background:rgba(255,255,255,.35); margin:2px 2px; }
+
+/* 보기 전환(자동/대진표/친선/다음) */
+.bm-seg{ display:flex; gap:6px; padding:6px; border-radius:20px; background:var(--bc-blue-pale); border:1px solid var(--bc-line); }
+
+/* 코트 카드 */
+.bm-courthead{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:14px 16px 4px; flex-wrap:wrap; }
+.bm-courtpill{ background:var(--bc-blue-soft); color:var(--bc-navy); font-weight:900; font-size:15px; letter-spacing:.01em; padding:8px 16px; border-radius:999px; }
+.bm-doubles{ font-size:12px; font-weight:800; color:var(--bc-sub); background:#F1F5FC; padding:5px 12px; border-radius:999px; }
+.bm-grid{ display:grid; gap:14px; grid-template-columns:1fr; }
+@media (min-width:760px){ .bm-grid{ grid-template-columns:1fr 1fr; } }
+.bm-team{ display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:20px; }
+.bm-team .tag{ flex:none; font-size:13px; font-weight:900; padding:9px 12px; border-radius:999px; }
+.bm-team.a{ background:var(--bc-blue-pale); } .bm-team.a .tag{ background:var(--bc-blue-soft); color:var(--bc-blue); }
+.bm-team.b{ background:#FFF6F4; } .bm-team.b .tag{ background:var(--bc-coral-soft); color:#D8503F; }
+.bm-team.win{ box-shadow:0 0 0 2px currentColor inset; }
+.bm-players{ display:flex; gap:12px; flex:1; justify-content:space-around; min-width:0; }
+.bm-player{ display:flex; flex-direction:column; align-items:center; gap:4px; min-width:0; max-width:50%; }
+.bm-player .nm{ font-size:15px; font-weight:800; color:var(--bc-navy); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bm-player .sub{ font-size:10px; font-weight:700; color:var(--bc-sub); }
+.bm-av{ width:58px; height:58px; border-radius:50%; flex:none; }
+.bm-av.a{ background:#DCE9FF; } .bm-av.b{ background:#FFD9D3; }
+.bm-vs{ text-align:center; font-size:11px; font-weight:900; color:#9AA7C4; letter-spacing:.2em; margin:-2px 0; }
+
+/* 큰 하단 버튼 */
+.bm-bigbtn{ display:flex; align-items:center; justify-content:center; gap:12px; width:100%; min-height:68px; border-radius:999px; color:#fff; font-size:20px; font-weight:900; letter-spacing:-.02em; background:linear-gradient(135deg,#3F7BF2 0%,#2457CF 100%); box-shadow:0 14px 28px rgba(43,99,217,.32); border:0; }
+.bm-bigbtn:disabled{ opacity:.5; box-shadow:none; }
+.bm-bigbtn svg{ width:28px; height:28px; }
+
+/* 하단 메뉴 */
+.bc-bottomnav{ left:50% !important; right:auto !important; transform:translateX(-50%); width:min(100%,640px); bottom:0; border:0 !important; background:#fff; border-radius:28px 28px 0 0; box-shadow:0 -8px 28px rgba(43,99,217,.12); padding:6px 8px calc(8px + env(safe-area-inset-bottom,0)); }
+.bc-bottomnav a{ position:relative; color:#8C99B8 !important; font-size:12px !important; font-weight:700; gap:3px !important; padding:8px 0 6px !important; }
+.bc-bottomnav a .icon-wrap{ display:flex; width:42px; height:30px; align-items:center; justify-content:center; border-radius:14px; }
+.bc-bottomnav a svg{ width:26px; height:26px; }
+.bc-bottomnav a.active{ color:var(--bc-blue) !important; font-weight:900; }
+.bc-bottomnav a.active::after{ content:""; position:absolute; left:22%; right:22%; bottom:0; height:4px; border-radius:4px; background:var(--bc-blue); }
+
+/* PC에서도 모바일 폭(최대 680px)으로 가운데 정렬해서 통일감 있게 */
+#root > .min-h-screen{ max-width:680px; margin-left:auto; margin-right:auto; }
+body{ overflow-x:hidden; }
+.bm-hero{ overflow:visible; max-width:none; }
+.bm-banner{ max-width:none; margin-left:16px; margin-right:16px; }
+.bm-banner{ position:relative; z-index:2; } .bm-hero::before{ pointer-events:none; }
