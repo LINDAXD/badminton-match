@@ -783,7 +783,7 @@ function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog
     ["report", "📈", "성장 리포트", "내 한 달 + 공유 이미지", true],
     ["badge", "🐥", "캐릭터·배지", "성장 단계와 배지", true],
   ];
-  const memberPicker = (<select value={cur} onChange={(e) => setWho(e.target.value)} className="flex-1 rounded-full border border-stone-200 bg-white px-4 py-2 text-sm font-bold" style={{ color: "var(--bc-navy)" }}>{sorted.map((m) => (<option key={m.id} value={m.id}>{m.name}{m.id === myId ? " (나)" : ""}</option>))}</select>);
+  const memberPicker = (<select value={cur} onChange={(e) => setWho(e.target.value)} className="flex-1 rounded-full border border-stone-200 bg-white px-4 py-2 text-sm font-bold" style={{ color: "var(--bc-navy)" }}>{sorted.map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}</select>);
   const back = (<button onClick={() => setView("home")} className="text-xs font-bold px-3 py-2 rounded-full border border-stone-200 bg-white text-stone-500">← 라운지</button>);
   if (view === "event") return <EventPanel players={players} skillOf={skillOf} adminOn={!!adminOn} today={today} back={back} />;
   if (view === "hl") {
@@ -998,7 +998,7 @@ function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog
       <section className="px-4 mt-4 space-y-3">
         <div className="flex items-center gap-2">{back}
           <select value={cur} onChange={(e) => setWho(e.target.value)} className="flex-1 rounded-full border border-stone-200 bg-white px-4 py-2 text-sm font-bold" style={{ color: "var(--bc-navy)" }}>
-            {sorted.map((m) => (<option key={m.id} value={m.id}>{m.name}{m.id === myId ? " (나)" : ""}</option>))}
+            {sorted.map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}
           </select>
         </div>
         {stats.length === 0 ? (
