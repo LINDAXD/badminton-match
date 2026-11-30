@@ -74,6 +74,9 @@ function ChickChar({ stage = 1, className, style }) {
     </svg>
   );
 }
+function chickErr(setBad) {
+  return (e) => { const el = e.currentTarget; if (el.dataset.tried) { setBad(true); return; } el.dataset.tried = "1"; el.src = el.src.replace("/img/", "/"); };
+}
 const CHICK_STAGES = [
   { stage: 1, name: "병아리", desc: "WCB에 온 걸 환영해요!" },
   { stage: 2, name: "연습생", desc: "조금씩 성장하는 중!" },
@@ -83,10 +86,14 @@ const CHICK_STAGES = [
 ];
 function BirdMascot({ className }) {
   // WCB 성장하는 병아리 캐릭터 (img/wcb-chick-3.png = 배드민턴 러너)
-  return <img className={className} src="./wcb-chick-3.png" alt="WCB 병아리" draggable="false" />;
+  const [bad, setBad] = useState(false);
+  if (bad) return null; // 이미지 파일이 없으면 깨진 아이콘 대신 그냥 비워둬요
+  return <img className={className} src="./img/wcb-chick-3.png" alt="" onError={chickErr(setBad)} draggable="false" />;
 }
 function BirdLogoMark() {
-  return <img src="./wcb-chick-1.png" alt="WCB" width="46" height="40" style={{ objectFit: "contain" }} draggable="false" />;
+  const [bad, setBad] = useState(false);
+  if (bad) return <span style={{ fontSize: 34, lineHeight: 1 }}>🐥</span>;
+  return <img src="./img/wcb-chick-1.png" alt="" width="46" height="40" onError={chickErr(setBad)} style={{ objectFit: "contain" }} draggable="false" />;
 }
 function strHashV(str) { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
 function Avatar({ name, side, size }) {
@@ -440,7 +447,7 @@ function profileStatsFor(history, checkinlog, id, today) {
 function ChickImg({ n, size, locked }) {
   const [bad, setBad] = useState(false);
   if (bad) return <span style={{ fontSize: size * 0.7, lineHeight: 1 }}>🐥</span>;
-  return <img src={`./wcb-chick-${n}.png`} alt="" onError={() => setBad(true)} draggable="false" style={{ height: size, width: "auto", maxWidth: "100%", objectFit: "contain", filter: locked ? "grayscale(1) opacity(.35)" : "none" }} />;
+  return <img src={`./img/wcb-chick-${n}.png`} alt="" onError={chickErr(setBad)} draggable="false" style={{ height: size, width: "auto", maxWidth: "100%", objectFit: "contain", filter: locked ? "grayscale(1) opacity(.35)" : "none" }} />;
 }
 function MmrChart({ series }) {
   const pts = series.slice(-30);
@@ -539,11 +546,226 @@ function makeReportImage({ name, month, st, cs, tierText, mmr }) {
       T("함께 즐겁게, 공평하게!  WCB", 450, 1120, 30, "#2B63D9", 800, "center");
       c.toBlob((b) => resolve(b), "image/png");
     };
-    const im = new Image(); im.onload = () => draw(im); im.onerror = () => draw(null); im.src = `./wcb-chick-${cs.idx + 1}.png`;
+    const im = new Image(); let tried = false; im.onload = () => draw(im); im.onerror = () => { if (!tried) { tried = true; im.src = `./wcb-chick-${cs.idx + 1}.png`; } else draw(null); }; im.src = `./img/wcb-chick-${cs.idx + 1}.png`;
   });
 }
 
-function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog }) {
+// 하이라이트(이번 달): 기록된 점수에서 자동으로 뽑아요
+function highlightsFor(history, today) {
+  const month = (today || "").slice(0, 7);
+  const gs = (history || []).filter((h) => !h.friendly && (h.date || "").slice(0, 7) === month && winnerSideOf(h) && h.scoreA !== "" && h.scoreB !== "" && h.scoreA != null && h.scoreB != null && !isNaN(Number(h.scoreA)) && !isNaN(Number(h.scoreB)));
+  const nm = (t) => (t || []).map((p) => p.name).join("·");
+  const info = (h) => { const a = Number(h.scoreA), b = Number(h.scoreB); const w = a > b ? "A" : "B"; return { h, a, b, diff: Math.abs(a - b), tot: a + b, win: nm(w === "A" ? h.teamA : h.teamB), lose: nm(w === "A" ? h.teamB : h.teamA), ws: Math.max(a, b), ls: Math.min(a, b) }; };
+  const L = gs.map(info).filter((x) => x.a !== x.b);
+  const best = (arr, cmp) => arr.reduce((m, x) => (!m || cmp(x, m) ? x : m), null);
+  const big = best(L, (x, m) => x.diff > m.diff);
+  const close = best(L, (x, m) => x.diff < m.diff);
+  const hot = best(L, (x, m) => x.tot > m.tot);
+  // 최장 연승(이번 달, 사람별)
+  const ids = {}; gs.forEach((h) => [...(h.teamA || []), ...(h.teamB || [])].forEach((p) => { ids[p.id] = p.name; }));
+  let streakBest = null;
+  Object.keys(ids).forEach((id) => {
+    let cur = 0, mx = 0;
+    [...gs].reverse().forEach((h) => { const inA = (h.teamA || []).some((p) => p.id === id), inB = (h.teamB || []).some((p) => p.id === id); if (!inA && !inB) return; const sd = winnerSideOf(h); const won = (inA && sd === "A") || (inB && sd === "B"); cur = won ? cur + 1 : 0; if (cur > mx) mx = cur; });
+    if (mx >= 3 && (!streakBest || mx > streakBest.n)) streakBest = { n: mx, name: ids[id] };
+  });
+  // 한 경기 MMR 최대 상승
+  let jump = null;
+  (history || []).filter((h) => !h.friendly && (h.date || "").slice(0, 7) === month && h.skillDeltas).forEach((h) => Object.keys(h.skillDeltas).forEach((id) => { const d = h.skillDeltas[id].after - h.skillDeltas[id].before; const p = [...(h.teamA || []), ...(h.teamB || [])].find((q) => q.id === id); if (p && d > 0 && (!jump || d > jump.d)) jump = { d, name: p.name, date: h.date }; }));
+  return { count: L.length, big, close, hot, streakBest, jump };
+}
+
+// 🎉 팀 대항전(이벤트): 기존 매칭/기록/MMR과 완전히 따로 움직여요. (점수는 MMR·전적에 반영되지 않아요)
+function eventRef() {
+  const base = window.REFS && window.REFS.statsadjust && window.REFS.statsadjust.parent;
+  return (base || window.db.collection("badminton")).doc("event");
+}
+function eventSplitTeams(players, skillOf) {
+  const arr = players.map((p) => ({ id: p.id, name: p.name, k: skillOf(p.id) + Math.random() * 0.001 })).sort((a, b) => b.k - a.k);
+  const pat = ["R", "B", "B", "R"];
+  const R = [], B = [];
+  arr.forEach((p, i) => { (pat[i % 4] === "R" ? R : B).push({ id: p.id, name: p.name }); });
+  return { R, B };
+}
+function eventCombos(list, n) {
+  const out = [];
+  const rec = (st, cur) => { if (cur.length === n) { out.push(cur.slice()); return; } for (let i = st; i < list.length; i++) { cur.push(list[i]); rec(i + 1, cur); cur.pop(); } };
+  rec(0, []);
+  return out;
+}
+function eventNextGame(ev) {
+  if (!ev || !ev.teams) return null;
+  const games = ev.games || [];
+  const busy = new Set();
+  games.forEach((g) => { if (g.sr === null || g.sr === undefined) [...g.r, ...g.b].forEach((p) => busy.add(p.id)); });
+  const cnt = {}, pair = {}, opp = {};
+  const pk = (x, y) => (x < y ? x + "|" + y : y + "|" + x);
+  games.forEach((g) => {
+    [...g.r, ...g.b].forEach((p) => { cnt[p.id] = (cnt[p.id] || 0) + 1; });
+    pair[pk(g.r[0].id, g.r[1].id)] = (pair[pk(g.r[0].id, g.r[1].id)] || 0) + 1;
+    pair[pk(g.b[0].id, g.b[1].id)] = (pair[pk(g.b[0].id, g.b[1].id)] || 0) + 1;
+    g.r.forEach((x) => g.b.forEach((y) => { opp[pk(x.id, y.id)] = (opp[pk(x.id, y.id)] || 0) + 1; }));
+  });
+  const R = ev.teams.R.filter((p) => !busy.has(p.id)), B = ev.teams.B.filter((p) => !busy.has(p.id));
+  if (R.length < 2 || B.length < 2) return null;
+  const poolR = [...R].sort((a, b) => (cnt[a.id] || 0) - (cnt[b.id] || 0)).slice(0, 8);
+  const poolB = [...B].sort((a, b) => (cnt[a.id] || 0) - (cnt[b.id] || 0)).slice(0, 8);
+  let best = null;
+  eventCombos(poolR, 2).forEach((r) => eventCombos(poolB, 2).forEach((b) => {
+    let c = 0;
+    [...r, ...b].forEach((p) => { c += (cnt[p.id] || 0) * 100; });
+    c += (pair[pk(r[0].id, r[1].id)] || 0) * 40 + (pair[pk(b[0].id, b[1].id)] || 0) * 40;
+    r.forEach((x) => b.forEach((y) => { c += (opp[pk(x.id, y.id)] || 0) * 6; }));
+    c += Math.random();
+    if (!best || c < best.c) best = { c, r, b };
+  }));
+  return best ? { r: best.r, b: best.b } : null;
+}
+function eventTally(ev) {
+  const t = { rw: 0, bw: 0, rp: 0, bp: 0, done: 0 };
+  ((ev && ev.games) || []).forEach((g) => {
+    if (g.sr === null || g.sr === undefined) return;
+    t.done++; t.rp += Number(g.sr); t.bp += Number(g.sb);
+    if (Number(g.sr) > Number(g.sb)) t.rw++; else if (Number(g.sb) > Number(g.sr)) t.bw++;
+  });
+  return t;
+}
+function EventPanel({ players, skillOf, adminOn, today, back }) {
+  const [ev, setEv] = useState(undefined);
+  const [busy, setBusy] = useState(false);
+  const [sc, setSc] = useState({});
+  useEffect(() => {
+    const unsub = eventRef().onSnapshot((snap) => { const d = snap && snap.data ? snap.data() : null; setEv(d && d.teams ? d : null); }, () => setEv(null));
+    return () => { try { unsub && unsub(); } catch (e) {} };
+  }, []);
+  const uid2 = () => "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  async function startEvent() {
+    if (!adminOn || players.length < 4) return;
+    setBusy(true);
+    try { await eventRef().set({ date: today, teams: eventSplitTeams(players, skillOf), games: [] }); } catch (e) { window.alert("저장하지 못했어요. 다시 눌러주세요."); }
+    setBusy(false);
+  }
+  async function reteam() {
+    if (!adminOn) return;
+    if (!window.confirm("팀을 다시 나누면 지금까지의 대항전 경기 기록이 지워져요. 계속할까요?")) return;
+    await startEvent();
+  }
+  async function endEvent() {
+    if (!adminOn) return;
+    if (!window.confirm("대항전을 끝내고 기록을 지울까요?")) return;
+    try { await eventRef().delete(); } catch (e) { try { await eventRef().set({}); } catch (e2) {} }
+  }
+  async function addGame() {
+    if (!adminOn) return;
+    setBusy(true);
+    try {
+      await window.db.runTransaction(async (tx) => {
+        const snap = await tx.get(eventRef());
+        const cur = snap.data();
+        if (!cur || !cur.teams) return;
+        const g = eventNextGame(cur);
+        if (!g) return;
+        tx.set(eventRef(), { ...cur, games: [...(cur.games || []), { id: uid2(), r: g.r, b: g.b, sr: null, sb: null }] });
+      });
+    } catch (e) { window.alert("경기를 만들지 못했어요. 다시 눌러주세요."); }
+    setBusy(false);
+  }
+  async function saveScore(gid) {
+    if (!adminOn) return;
+    const v = sc[gid] || {};
+    const a = Number(v.r), b = Number(v.b);
+    if (v.r === undefined || v.b === undefined || v.r === "" || v.b === "" || isNaN(a) || isNaN(b) || a < 0 || b < 0 || a === b) { window.alert("두 팀 점수를 입력해 주세요. (동점은 안 돼요)"); return; }
+    try {
+      await window.db.runTransaction(async (tx) => {
+        const snap = await tx.get(eventRef());
+        const cur = snap.data();
+        if (!cur || !cur.games) return;
+        tx.set(eventRef(), { ...cur, games: cur.games.map((g) => (g.id === gid ? { ...g, sr: a, sb: b } : g)) });
+      });
+    } catch (e) { window.alert("저장하지 못했어요. 다시 눌러주세요."); }
+  }
+  async function delGame(gid) {
+    if (!adminOn) return;
+    if (!window.confirm("이 경기를 지울까요?")) return;
+    try {
+      await window.db.runTransaction(async (tx) => {
+        const snap = await tx.get(eventRef());
+        const cur = snap.data();
+        if (!cur || !cur.games) return;
+        tx.set(eventRef(), { ...cur, games: cur.games.filter((g) => g.id !== gid) });
+      });
+    } catch (e) {}
+  }
+  const RED = "#E8604F", BLUE = "#2B63D9";
+  if (ev === undefined) return (<section className="px-4 mt-4"><div className="flex items-center gap-2">{back}</div><p className="text-xs text-stone-400 mt-4">불러오는 중…</p></section>);
+  if (!ev) {
+    return (
+      <section className="px-4 mt-4 space-y-3">
+        <div className="flex items-center gap-2">{back}<p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>🎉 팀 대항전</p></div>
+        <div className="bc-card p-4">
+          <p className="text-sm font-bold" style={{ color: "var(--bc-navy)" }}>홍팀 vs 청팀으로 나눠서 겨뤄요!</p>
+          <p className="text-xs text-stone-500 mt-2 leading-relaxed">오늘 참석자를 실력이 비슷하게 두 팀으로 나눠요. 경기마다 홍팀 2명 vs 청팀 2명이 붙고, 팀 승리 수와 총 득점으로 승부를 가려요.<br />대항전 점수는 평소 MMR·전적·랭킹에는 <b>반영되지 않아요</b>.</p>
+          {adminOn ? (<button disabled={busy || players.length < 4} onClick={startEvent} className="mt-4 w-full rounded-full py-3 text-sm font-black text-white" style={{ background: players.length < 4 ? "#B8C4DD" : "linear-gradient(90deg,#E8604F,#2B63D9)" }}>{players.length < 4 ? "참석자가 4명 이상이어야 해요" : `오늘 참석자 ${players.length}명으로 팀 나누기`}</button>) : (<p className="text-xs text-stone-400 mt-4">관리자가 대항전을 시작하면 여기에 보여요.</p>)}
+        </div>
+      </section>
+    );
+  }
+  const t = eventTally(ev);
+  const lead = t.rw > t.bw ? "홍팀 앞서는 중" : t.bw > t.rw ? "청팀 앞서는 중" : t.rp > t.bp ? "홍팀 득점 우세" : t.bp > t.rp ? "청팀 득점 우세" : "팽팽해요";
+  const games = ev.games || [];
+  const gcount = {}; games.forEach((g) => [...g.r, ...g.b].forEach((p) => { gcount[p.id] = (gcount[p.id] || 0) + 1; }));
+  const nm = (l) => l.map((p) => p.name).join("·");
+  return (
+    <section className="px-4 mt-4 space-y-3">
+      <div className="flex items-center gap-2">{back}<p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>🎉 팀 대항전</p></div>
+      {ev.date !== today && <p className="text-[11px] text-stone-400">※ {String(ev.date || "").slice(5)}에 만든 대항전이에요.</p>}
+      <div className="bc-card p-4">
+        <div className="grid grid-cols-3 items-center text-center">
+          <div><p className="text-xs font-black" style={{ color: RED }}>홍팀</p><p className="text-3xl font-black" style={{ color: RED }}>{t.rw}</p><p className="text-[10px] text-stone-400">총 {t.rp}점</p></div>
+          <div><p className="text-[11px] font-bold text-stone-400">{t.done}경기 · {lead}</p></div>
+          <div><p className="text-xs font-black" style={{ color: BLUE }}>청팀</p><p className="text-3xl font-black" style={{ color: BLUE }}>{t.bw}</p><p className="text-[10px] text-stone-400">총 {t.bp}점</p></div>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        {[["R", "홍팀", RED, "#FFF0ED"], ["B", "청팀", BLUE, "#EAF1FF"]].map(([k, label, col, bg]) => (
+          <div key={k} className="rounded-3xl p-3" style={{ backgroundColor: bg }}>
+            <p className="text-xs font-black mb-1.5" style={{ color: col }}>{label} {ev.teams[k].length}명</p>
+            <div className="space-y-1">{ev.teams[k].map((p) => (<p key={p.id} className="text-xs font-bold flex justify-between" style={{ color: "var(--bc-navy)" }}><span>{p.name}</span><span className="text-stone-400 font-normal">{gcount[p.id] || 0}경기</span></p>))}</div>
+          </div>
+        ))}
+      </div>
+      {adminOn && (<div className="flex gap-2">
+        <button disabled={busy} onClick={addGame} className="flex-1 rounded-full py-3 text-sm font-black text-white" style={{ background: "linear-gradient(90deg,#2B63D9,#4F86F0)" }}>➕ 다음 경기 만들기</button>
+        <button onClick={reteam} className="rounded-full px-4 py-3 text-xs font-bold border border-stone-200 bg-white text-stone-500">팀 다시</button>
+        <button onClick={endEvent} className="rounded-full px-4 py-3 text-xs font-bold border border-stone-200 bg-white text-stone-500">끝내기</button>
+      </div>)}
+      <div className="space-y-2">
+        {[...games].reverse().map((g, i) => {
+          const n = games.length - i; const done = g.sr !== null && g.sr !== undefined;
+          return (
+            <div key={g.id} className="bc-card p-3">
+              <div className="flex items-center justify-between"><p className="text-[11px] font-bold text-stone-400">{n}경기 {done ? "· 종료" : "· 진행 중"}</p>{adminOn && <button onClick={() => delGame(g.id)} className="text-[11px] text-stone-300">삭제</button>}</div>
+              <div className="flex items-center gap-2 mt-1">
+                <p className="flex-1 text-xs font-black text-right" style={{ color: RED }}>{nm(g.r)}</p>
+                <p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>{done ? `${g.sr} : ${g.sb}` : "vs"}</p>
+                <p className="flex-1 text-xs font-black" style={{ color: BLUE }}>{nm(g.b)}</p>
+              </div>
+              {!done && adminOn && (<div className="flex items-center gap-2 mt-2 justify-center">
+                <input inputMode="numeric" type="number" placeholder="홍" value={(sc[g.id] || {}).r ?? ""} onChange={(e) => setSc({ ...sc, [g.id]: { ...(sc[g.id] || {}), r: e.target.value } })} className="w-16 rounded-xl border border-stone-200 px-2 py-1.5 text-center text-sm" />
+                <span className="text-stone-300">:</span>
+                <input inputMode="numeric" type="number" placeholder="청" value={(sc[g.id] || {}).b ?? ""} onChange={(e) => setSc({ ...sc, [g.id]: { ...(sc[g.id] || {}), b: e.target.value } })} className="w-16 rounded-xl border border-stone-200 px-2 py-1.5 text-center text-sm" />
+                <button onClick={() => saveScore(g.id)} className="rounded-full px-4 py-1.5 text-xs font-black text-white" style={{ background: "#2B63D9" }}>점수 저장</button>
+              </div>)}
+            </div>
+          );
+        })}
+        {games.length === 0 && <p className="text-xs text-stone-400 text-center py-3">아직 경기가 없어요.{adminOn ? " '다음 경기 만들기'를 눌러보세요." : ""}</p>}
+      </div>
+    </section>
+  );
+}
+
+function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog, adminOn, skillOf }) {
   const [view, setView] = useState("home");
   const [busy, setBusy] = useState(false);
   const [who, setWho] = useState(() => (myId && roster.some((r) => r.id === myId) ? myId : ""));
@@ -556,11 +778,32 @@ function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog
     ["fair", "⚖️", "매칭 공정성", "오늘 게임 수·쉬는 횟수", true],
     ["mission", "🎯", "오늘의 미션", "3가지 미션과 보너스 XP", true],
     ["hall", "🏆", "명예의 전당", "이번 달 1등들", true],
+    ["event", "🎉", "팀 대항전", "홍팀 vs 청팀 이벤트", true],
+    ["hl", "✨", "하이라이트", "이번 달 명경기", true],
     ["report", "📈", "성장 리포트", "내 한 달 + 공유 이미지", true],
     ["badge", "🐥", "캐릭터·배지", "성장 단계와 배지", true],
   ];
   const memberPicker = (<select value={cur} onChange={(e) => setWho(e.target.value)} className="flex-1 rounded-full border border-stone-200 bg-white px-4 py-2 text-sm font-bold" style={{ color: "var(--bc-navy)" }}>{sorted.map((m) => (<option key={m.id} value={m.id}>{m.name}{m.id === myId ? " (나)" : ""}</option>))}</select>);
   const back = (<button onClick={() => setView("home")} className="text-xs font-bold px-3 py-2 rounded-full border border-stone-200 bg-white text-stone-500">← 라운지</button>);
+  if (view === "event") return <EventPanel players={players} skillOf={skillOf} adminOn={!!adminOn} today={today} back={back} />;
+  if (view === "hl") {
+    const hl = highlightsFor(history, today);
+    const card = (ic, title, x, line) => (<div key={title} className="bc-card p-4"><p className="text-[11px] font-bold text-stone-400">{ic} {title}</p>{x ? (<>{line}</>) : (<p className="text-xs text-stone-400 mt-1">아직 해당하는 경기가 없어요.</p>)}</div>);
+    const gameLine = (x) => (<><p className="text-sm font-black mt-1" style={{ color: "var(--bc-navy)" }}>{x && x.win} <span style={{ color: "var(--bc-blue)" }}>{x && `${x.ws}:${x.ls}`}</span> {x && x.lose}</p><p className="text-[11px] text-stone-400">{x && (x.h.date || "").slice(5)} · 이긴 팀 · 진 팀</p></>);
+    return (
+      <section className="px-4 mt-4 space-y-3">
+        <div className="flex items-center gap-2">{back}<p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>{(today || "").slice(5, 7)}월 하이라이트</p></div>
+        {hl.count === 0 ? (<div className="bc-card p-4"><p className="text-xs text-stone-400">이번 달 점수가 입력된 경기가 아직 없어요.</p></div>) : (<>
+          {card("🔥", "시원한 대승 (최대 점수차)", hl.big, gameLine(hl.big))}
+          {card("😮", "손에 땀을 쥔 접전 (최소 점수차)", hl.close, gameLine(hl.close))}
+          {card("🏸", "랠리가 길었던 경기 (합계 점수 최고)", hl.hot, gameLine(hl.hot))}
+          {card("⚡", "최장 연승 (3연승 이상)", hl.streakBest, hl.streakBest && (<p className="text-sm font-black mt-1" style={{ color: "var(--bc-navy)" }}>{hl.streakBest.name} <span style={{ color: "var(--bc-blue)" }}>{hl.streakBest.n}연승</span></p>))}
+          {card("📈", "한 경기 MMR 최대 상승", hl.jump, hl.jump && (<p className="text-sm font-black mt-1" style={{ color: "var(--bc-navy)" }}>{hl.jump.name} <span style={{ color: "var(--bc-blue)" }}>+{hl.jump.d}</span> <span className="text-[11px] text-stone-400 font-normal">{(hl.jump.date || "").slice(5)}</span></p>))}
+        </>)}
+        <p className="text-[10px] text-stone-400">점수가 입력된 이번 달 경기에서 자동으로 뽑아요. 친선 경기는 빼요.</p>
+      </section>
+    );
+  }
   if (view === "mission") {
     const ms = missionsFor(history, cur, today);
     const st0 = profileStatsFor(history, checkinlog, cur, today);
@@ -6253,7 +6496,7 @@ function App() {
       )}
 
       {tab === "lounge" && (
-        <LoungePanel roster={roster} players={players} history={matchhistory} myId={myId} rounds={roundInfo().rounds} today={todayStr()} checkinlog={checkinlog} />
+        <LoungePanel roster={roster} players={players} history={matchhistory} myId={myId} rounds={roundInfo().rounds} today={todayStr()} checkinlog={checkinlog} adminOn={adminOn} skillOf={skillOf} />
       )}
 
       {tab === "results" && (
