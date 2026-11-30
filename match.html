@@ -33,69 +33,60 @@ const RESTWISH_REF = window.REFS.restwish;
 
 // ---------- helpers ----------
 // ---------- 리디자인 컴포넌트 (겉모습 전용 — 로직과 무관) ----------
-function BirdMascot({ className }) {
-  // WCB 마스코트: 토끼 + 병아리 친구 (파랑 톤)
-  const O = "#27408B";
+// WCB 성장 캐릭터 "병아리" — stage 1 병아리 · 2 연습생 · 3 셔틀콕 러너 · 4 WCB 플레이어 · 5 WCB 마스터
+function ChickChar({ stage = 1, className, style }) {
+  const O = "#2B3E7A", CREAM = "#FFFBF0", BLUE = "#6FA3F5", DBLUE = "#3E78F0";
+  const racket = (x, y, rot, sc) => (
+    <g transform={`translate(${x} ${y}) rotate(${rot}) scale(${sc})`}>
+      <path d="M0 22v38" stroke={stage === 5 ? "#D9A441" : O} strokeWidth="5" strokeLinecap="round" />
+      <ellipse cx="0" cy="0" rx="22" ry="28" fill="#fff" fillOpacity=".9" stroke={DBLUE} strokeWidth="4.5" />
+      <g stroke="#B7CCF5" strokeWidth="1.5"><path d="M-14-12h28M-18 0h36M-14 12h28M-8-22v44M0-26v52M8-22v44" /></g>
+    </g>
+  );
+  const winkRight = stage === 2 || stage === 3;
   return (
-    <svg className={className} viewBox="0 0 280 250" fill="none" aria-hidden="true">
-      <ellipse cx="140" cy="236" rx="100" ry="8" fill="#2B63D9" opacity=".10" />
-      {/* 토끼 귀 */}
-      <path d="M92 78C74 40 80 6 104 8c20 2 24 40 18 74z" fill="#fff" stroke={O} strokeWidth="5" strokeLinejoin="round" />
-      <path d="M99 70C90 44 92 24 103 22c10 2 12 26 9 48z" fill="#CFE0FF" />
-      <path d="M150 76c-4-36 8-68 30-64 22 5 14 42-2 76z" fill="#fff" stroke={O} strokeWidth="5" strokeLinejoin="round" />
-      <path d="M160 70c-3-24 3-44 14-42 10 3 4 26-4 46z" fill="#CFE0FF" />
-      {/* 라켓 */}
-      <g transform="rotate(-24 52 120)">
-        <ellipse cx="52" cy="92" rx="30" ry="40" fill="#fff" fillOpacity=".85" stroke="#2B63D9" strokeWidth="6" />
-        <g stroke="#9DB8F0" strokeWidth="2"><path d="M30 70h44M26 88h52M28 106h48M40 56v72M52 52v80M64 56v72" /></g>
-        <path d="M52 132v44" stroke="#2B63D9" strokeWidth="9" strokeLinecap="round" />
-      </g>
-      {/* 몸(유니폼) */}
-      <path d="M78 196c4-30 28-44 60-44s56 14 60 44c2 14-2 34-6 38H84c-6-4-8-24-6-38z" fill="#3E78F0" stroke={O} strokeWidth="5" strokeLinejoin="round" />
-      <path d="M118 154l20 22 20-22" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      <text x="138" y="212" textAnchor="middle" fontSize="19" fontWeight="900" fill="#fff" fontFamily="Pretendard,Arial Black,sans-serif">WCB</text>
-      {/* 라켓 잡은 팔 */}
-      <path d="M86 172c-16 2-24-8-22-20 2-10 12-14 20-8" fill="#fff" stroke={O} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-      {/* 머리 */}
-      <ellipse cx="138" cy="112" rx="70" ry="56" fill="#fff" stroke={O} strokeWidth="5.5" />
+    <svg className={className} style={style} viewBox="0 0 200 200" fill="none" aria-hidden="true">
+      <ellipse cx="100" cy="186" rx="58" ry="7" fill="#2B63D9" opacity=".10" />
+      {stage === 5 && <path d="M52 112c-24 18-34 44-40 62 22-6 44-12 58-22z M148 112c24 18 34 44 40 62-22-6-44-12-58-22z" fill={BLUE} stroke={O} strokeWidth="3.5" strokeLinejoin="round" />}
+      {stage === 4 && <path d="M46 130c-18 4-26 14-26 26 14-2 26-8 34-16zM154 130c18 4 26 14 26 26-14-2-26-8-34-16z" fill={BLUE} stroke={O} strokeWidth="3.5" strokeLinejoin="round" />}
+      {/* 몸 */}
+      <ellipse cx="100" cy="118" rx="64" ry="58" fill={CREAM} stroke={O} strokeWidth="4" />
+      {/* 날개 */}
+      <path d="M40 124c-14-2-20 8-18 16 8 2 18-2 22-10z" fill={CREAM} stroke={O} strokeWidth="3.5" strokeLinejoin="round" />
+      <path d="M160 124c14-2 20 8 18 16-8 2-18-2-22-10z" fill={CREAM} stroke={O} strokeWidth="3.5" strokeLinejoin="round" />
+      {/* 라켓 (날개로 잡고 있어요) */}
+      {racket(stage === 5 ? 26 : 30, stage === 5 ? 74 : 84, -20, stage === 5 ? 1.12 : 1)}
+      {/* 머리 깃 */}
+      <path d="M88 62c-6-10-4-18 2-22 6 6 6 14 4 22zM100 60c-2-12 2-20 8-22 4 8 2 16-2 22zM112 62c0-10 6-16 14-16-2 8-6 14-12 18z" fill={BLUE} stroke={O} strokeWidth="2.6" strokeLinejoin="round" />
       {/* 머리띠 */}
-      <path d="M72 96c14-14 38-20 66-20s52 6 66 20l-6 20c-16-12-38-18-60-18s-44 6-60 18z" fill="#3E78F0" stroke={O} strokeWidth="4.5" strokeLinejoin="round" />
-      <path d="M80 100c16-10 36-14 58-14s42 4 58 14" stroke="#fff" strokeWidth="2.6" fill="none" opacity=".9" />
-      <g transform="translate(176 96) rotate(14)"><path d="M0 0l-6 14h12z" fill="#fff" /><path d="M-6 14h12v4h-12z" fill="#fff" /><path d="M-8-4l16 0-3 6h-10z" fill="#fff" opacity=".9" /></g>
+      {(stage === 2) && <g><path d="M44 96c10-14 30-22 56-22s46 8 56 22l-3 12c-12-10-30-16-53-16s-41 6-53 16z" fill={DBLUE} stroke={O} strokeWidth="3.5" strokeLinejoin="round" /><path d="M54 98c12-8 28-12 46-12s34 4 46 12" stroke="#fff" strokeWidth="2" opacity=".85" /></g>}
+      {/* 스카프 */}
+      {(stage === 4 || stage === 5) && <g><path d="M52 150c14 10 32 14 48 14s34-4 48-14l-2 12c-14 10-30 14-46 14s-32-4-46-14z" fill={DBLUE} stroke={O} strokeWidth="3.5" strokeLinejoin="round" /><path d="M92 164l8 14 8-14z" fill={BLUE} stroke={O} strokeWidth="3" strokeLinejoin="round" /></g>}
+      {/* 왕관 */}
+      {stage === 5 && <g><path d="M72 52l8-22 14 14 8-20 8 20 14-14 8 22z" fill="#F7CD5A" stroke="#C99A2E" strokeWidth="3" strokeLinejoin="round" /><circle cx="80" cy="30" r="3.5" fill="#fff" /><circle cx="108" cy="24" r="3.5" fill="#fff" /><circle cx="136" cy="30" r="3.5" fill="#fff" /></g>}
       {/* 얼굴 */}
-      <ellipse cx="112" cy="126" rx="5.5" ry="7" fill="#1B2350" /><circle cx="110" cy="123" r="2" fill="#fff" />
-      <path d="M158 120l12 6-12 6" stroke="#1B2350" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      <ellipse cx="94" cy="142" rx="12" ry="8" fill="#FFB5C2" opacity=".75" />
-      <ellipse cx="170" cy="144" rx="12" ry="8" fill="#FFB5C2" opacity=".75" />
-      <path d="M124 134c0 0 14-4 28 0 0 14-8 24-14 24s-14-10-14-24z" fill="#FF8FA3" stroke="#1B2350" strokeWidth="3.5" strokeLinejoin="round" />
-      <path d="M132 150c4 4 10 4 14 0" stroke="#E5566F" strokeWidth="3" strokeLinecap="round" fill="none" />
-      {/* 병아리 친구 */}
-      <g>
-        <path d="M184 232c-10-2-14-14-12-26 2-16 14-26 30-26s32 10 34 26c2 12-4 24-16 26z" fill="#FFE98A" stroke={O} strokeWidth="5" strokeLinejoin="round" />
-        <path d="M196 182c-2-8 2-12 6-12" stroke={O} strokeWidth="4" strokeLinecap="round" fill="none" />
-        <path d="M184 190c10-8 30-10 44-2l-4 12c-10-6-24-6-36 0z" fill="#3E78F0" stroke={O} strokeWidth="3.5" strokeLinejoin="round" />
-        <path d="M192 206l7 4-7 4M218 206l-7 4 7 4" stroke="#1B2350" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        <ellipse cx="186" cy="218" rx="8" ry="5.5" fill="#FFB5C2" opacity=".7" /><ellipse cx="226" cy="218" rx="8" ry="5.5" fill="#FFB5C2" opacity=".7" />
-        <path d="M200 214c0-5 14-5 14 0 0 7-4 10-7 10s-7-3-7-10z" fill="#FF8FA3" stroke="#1B2350" strokeWidth="3" />
-        <path d="M196 236c0-6 6-8 10-4" stroke="#FF9F43" strokeWidth="6" strokeLinecap="round" />
-      </g>
+      <circle cx="78" cy="112" r="7" fill="#1F2A55" /><circle cx="75.500" cy="109.500" r="2.400" fill="#fff" />
+      {winkRight ? <path d="M114 108l12 5-12 5" stroke="#1F2A55" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /> : <g><circle cx="122" cy="112" r="7" fill="#1F2A55" /><circle cx="119.500" cy="109.500" r="2.400" fill="#fff" /></g>}
+      <ellipse cx="62" cy="128" rx="11" ry="8" fill="#FFB5C2" opacity=".7" /><ellipse cx="138" cy="128" rx="11" ry="8" fill="#FFB5C2" opacity=".7" />
+      <path d="M92 122c4-4 12-4 16 0-2 8-6 11-8 11s-6-3-8-11z" fill="#FFA63D" stroke="#E28A1D" strokeWidth="2" strokeLinejoin="round" />
+      {/* 발 */}
+      <path d="M82 174c-2 6 0 10 6 10M118 174c2 6 0 10-6 10" stroke="#FFA63D" strokeWidth="6" strokeLinecap="round" />
     </svg>
   );
 }
+const CHICK_STAGES = [
+  { stage: 1, name: "병아리", desc: "WCB에 온 걸 환영해요!" },
+  { stage: 2, name: "연습생", desc: "조금씩 성장하는 중!" },
+  { stage: 3, name: "셔틀콕 러너", desc: "이제 제법이야!" },
+  { stage: 4, name: "WCB 플레이어", desc: "실력도, 마음도 UP!" },
+  { stage: 5, name: "WCB 마스터", desc: "WCB의 전설이 되어봐요!" },
+];
+function BirdMascot({ className }) {
+  // WCB 성장하는 병아리 캐릭터 (img/wcb-chick-3.png = 배드민턴 러너)
+  return <img className={className} src="./img/wcb-chick-3.png" alt="WCB 병아리" draggable="false" />;
+}
 function BirdLogoMark() {
-  const O = "#27408B";
-  return (
-    <svg width="44" height="44" viewBox="0 0 44 44" fill="none" aria-hidden="true">
-      <path d="M13 17C9 8 10 1 15 1.500c4 .5 5 8 4 15z" fill="#fff" stroke={O} strokeWidth="2.4" strokeLinejoin="round" />
-      <path d="M26 16c-1-8 1-14 6-14 4 1 3 9 0 15z" fill="#fff" stroke={O} strokeWidth="2.4" strokeLinejoin="round" />
-      <ellipse cx="22" cy="26" rx="17" ry="14" fill="#fff" stroke={O} strokeWidth="2.6" />
-      <path d="M6 22c4-6 10-8 16-8s12 2 16 8l-1.500 5c-4-3-9-4-14.500-4s-10.500 1-14.500 4z" fill="#3E78F0" stroke={O} strokeWidth="2" strokeLinejoin="round" />
-      <ellipse cx="16" cy="30" rx="2.2" ry="2.8" fill="#1B2350" />
-      <path d="M28 28l4 2-4 2" stroke="#1B2350" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      <ellipse cx="11" cy="34" rx="3" ry="2" fill="#FFB5C2" /><ellipse cx="33" cy="35" rx="3" ry="2" fill="#FFB5C2" />
-      <path d="M19 33c3-1 6-1 8 0 0 4-2 6-4 6s-4-2-4-6z" fill="#FF8FA3" stroke="#1B2350" strokeWidth="1.600" />
-    </svg>
-  );
+  return <img src="./img/wcb-chick-1.png" alt="WCB" width="46" height="40" style={{ objectFit: "contain" }} draggable="false" />;
 }
 function strHashV(str) { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
 function Avatar({ name, side, size }) {
@@ -135,21 +126,28 @@ function bump(map, key) {
 // score a single 4-person court split
 // ctx: { hist, skillOf, mode, todayPairCount, isFirstTimer, isKindOrStrong }
 function splitScore(four, ctx, excludeKey) {
-  const { hist, skillOf, mode = "balance", todayPairCount, partnerToday, isFirstTimer, isKindOrStrong } = ctx || {};
+  const { hist, skillOf, mode = "balance", todayPairCount, partnerToday, opponentToday, isFirstTimer, isKindOrStrong } = ctx || {};
 
-  // 🎲 랜덤 모드: 아무 계산 없이 완전 무작위로 팀을 갈라요 (제외할 조합이 있으면 그것만 빼고 골라요)
+  // 🎲 랜덤 모드: 실력은 전혀 보지 않고 무작위로 갈라요. 다만 "오늘 이미 같은 팀이었던 사람 / 이미 맞붙은 사람"은 다른 조합이 있으면 피해요.
   if (mode === "random") {
-    let splits = [
+    let rs = [
       [[four[0], four[1]], [four[2], four[3]]],
       [[four[0], four[2]], [four[1], four[3]]],
       [[four[0], four[3]], [four[1], four[2]]],
     ];
     if (excludeKey) {
-      const filtered = splits.filter(([a]) => `${a[0].id}|${a[1].id}` !== excludeKey && `${a[1].id}|${a[0].id}` !== excludeKey);
-      if (filtered.length) splits = filtered;
+      const filtered = rs.filter(([a]) => `${a[0].id}|${a[1].id}` !== excludeKey && `${a[1].id}|${a[0].id}` !== excludeKey);
+      if (filtered.length) rs = filtered;
     }
-    const [a, b] = splits[Math.floor(Math.random() * splits.length)];
-    return { s: 0, a, b };
+    let bestR = null;
+    for (const [a, b] of rs) {
+      let c = 0;
+      if (partnerToday) [a, b].forEach((t) => { c += partnerToday(t[0].id, t[1].id) * 8000; });
+      if (opponentToday) [[a[0], b[0]], [a[0], b[1]], [a[1], b[0]], [a[1], b[1]]].forEach(([x, y]) => { const n = opponentToday(x.id, y.id); c += n * 800 + n * (n - 1) * 800; });
+      c += Math.random() * 0.01;
+      if (!bestR || c < bestR.s) bestR = { s: c, a, b };
+    }
+    return bestR;
   }
 
   let splits = [
@@ -173,7 +171,7 @@ function splitScore(four, ctx, excludeKey) {
       ((hist.opponent[pKey(a[0].id, b[0].id)] || 0) +
         (hist.opponent[pKey(a[0].id, b[1].id)] || 0) +
         (hist.opponent[pKey(a[1].id, b[0].id)] || 0) +
-        (hist.opponent[pKey(a[1].id, b[1].id)] || 0)) * historyWeight;
+        (hist.opponent[pKey(a[1].id, b[1].id)] || 0)) * historyWeight * 15;
 
     // 2) 오늘 같이 친 횟수 제한 — 2번까지는 약한 페널티, 3번째부터는 강하게 페널티
     let todayPenalty = 0;
@@ -194,7 +192,12 @@ function splitScore(four, ctx, excludeKey) {
     if (partnerToday) {
       [a, b].forEach((team) => { repeatPartner += partnerToday(team[0].id, team[1].id); });
     }
-    const repeatPenalty = repeatPartner * 5000;
+    const repeatPenalty = repeatPartner * 8000;
+    // 2-c) 오늘 이미 맞붙은 상대끼리 또 만나는 것도 "다른 조합이 있으면" 피해요 (같은 상대를 계속 만나는 것 방지)
+    let oppPenalty = 0;
+    if (opponentToday) {
+      [[a[0], b[0]], [a[0], b[1]], [a[1], b[0]], [a[1], b[1]]].forEach(([x, y]) => { const n = opponentToday(x.id, y.id); oppPenalty += (n * 800 + n * (n - 1) * 800) * (mode === "skill" ? 0.5 : 1); });
+    }
 
     // 3) 실력 밸런스 — 모드에 따라 가중치가 달라져요 (친목 모드는 실력 거의 신경 안 씀)
     const skillA = skillOf ? (skillOf(a[0].id) + skillOf(a[1].id)) / 2 : 0;
@@ -235,7 +238,7 @@ function splitScore(four, ctx, excludeKey) {
       });
     }
 
-    const s = historyScore + todayPenalty + skillScore + mixBonus + firstTimerBonus + weakPairPenalty + repeatPenalty;
+    const s = historyScore + todayPenalty + skillScore + mixBonus + firstTimerBonus + weakPairPenalty + repeatPenalty + oppPenalty;
     if (!best || s < best.s) best = { s, a, b, repeats: repeatPartner, gap: skillGap };
   }
   return best;
@@ -253,7 +256,7 @@ function shuffleArray(arr) {
   return a;
 }
 
-function generateRound(players, numCourts, hist, restIds = new Set(), skillOf = null, tp = null) {
+function generateRound(players, numCourts, hist, restIds = new Set(), skillOf = null, tp = null, to = null) {
   const forcedRest = players.filter((p) => restIds.has(p.id));
   const pool = players.filter((p) => !restIds.has(p.id));
 
@@ -289,7 +292,7 @@ function generateRound(players, numCourts, hist, restIds = new Set(), skillOf = 
     const courts = [];
     for (let i = 0; i < shuffled.length; i += 4) {
       const four = shuffled.slice(i, i + 4);
-      const { s, a, b } = splitScore(four, { hist, skillOf, mode: "balance", todayPairCount: () => 0, partnerToday: tp ? (x, y) => tp[pKey(x, y)] || 0 : undefined, isFirstTimer: () => false, isKindOrStrong: () => false });
+      const { s, a, b } = splitScore(four, { hist, skillOf, mode: "balance", todayPairCount: () => 0, partnerToday: tp ? (x, y) => tp[pKey(x, y)] || 0 : undefined, opponentToday: to ? (x, y) => to[pKey(x, y)] || 0 : undefined, isFirstTimer: () => false, isKindOrStrong: () => false });
       total += s;
       courts.push({ teamA: a, teamB: b });
     }
@@ -696,6 +699,9 @@ function App() {
   const [matchhistory, setMatchhistory] = useState([]);
   // 같은 순번(동점)일 때의 "무작위" 순서를 기기마다/렌더마다 달라지지 않게, 오늘 날짜+끝난 경기 수로 고정해요 (그래서 어느 기기에서 봐도 대기 순서·예상 매칭이 같아요)
   const tieSeed = todayStr() + ":" + matchhistory.length;
+  // "랜덤 매칭 다시하기"를 누른 그 순간에만 쓰는 임시 값 — 같은 조건이면 똑같은 사람이 또 뽑히던 문제를 막아요
+  // (seed: 동순위끼리 새로 추첨 / deprio: 방금 지워진 경기에 있던 사람은 같은 순위면 대기하던 사람 뒤로)
+  const rerollRef = useRef(null);
   const hist = React.useMemo(() => {
     const nh = buildHistory();
     (matchhistory || []).forEach((g) => {
@@ -948,6 +954,7 @@ function App() {
     const active = Object.entries(courtMatches).filter(([cn, m]) => m && !m.done && m.date === todayStr() && !m.friendly && !isNaN(Number(cn)) && !lockedCourts.includes(Number(cn)));
     const unscored = active.filter(([, m]) => isUnscoredMatch(m));
     const scored = active.length - unscored.length;
+    const clearedIds = new Set(unscored.flatMap(([, m]) => [...m.teamA, ...m.teamB].map((p) => p.id)));
     if (!(await appConfirm(`지금 점수 입력 전인 경기 ${unscored.length}개와 다음 경기 예약을 모두 지우고, 참석자 전체로 새로 매칭할까요?${lockedCourts.length ? `\n(🔒 잠근 ${lockedCourts.join('·')}번 코트는 그대로 둬요)` : ""}${scored > 0 ? `\n(점수가 이미 들어간 ${scored}경기는 그대로 둬요)` : ""}`))) return;
     try {
       await db.runTransaction(async (tx) => {
@@ -973,7 +980,10 @@ function App() {
       const cm = courtMatches[cn];
       return !cm || cm.done || cm.date !== todayStr() || isUnscoredMatch(cm);
     });
-    if (targets.length > 0) await startAllEmptyCourts(targets);
+    if (targets.length > 0) {
+      rerollRef.current = { seed: String(Math.random()), deprio: clearedIds };
+      try { await startAllEmptyCourts(targets); } finally { rerollRef.current = null; }
+    }
   }
 
   // 이미 코트 수를 줄여놨는데 없어진 코트에 경기가 남아있는 경우 — 점수 입력 전 경기만 한 번에 정리해요
@@ -2028,11 +2038,12 @@ function App() {
     const ri0 = roundInfo();
     let sim = base.map((p) => ({ ...p, gamesPlayed: p.gamesPlayed || 0, streak: streakCls(ri0, p.id) }));
     let tp = todayPartnerMap(); // 오늘 같은 팀이었던 횟수 (미리보기 라운드끼리도 계속 쌓아요)
+    let to = todayOppMap(); // 오늘 맞붙은 횟수
     let h = { partner: { ...hist.partner }, opponent: { ...hist.opponent } };
     const courts = Math.max(1, Math.min(numCourts, Math.floor(sim.length / 4)));
     const rounds = [];
     for (let i = 0; i < previewRounds; i++) {
-      const { matches, resting } = generateRound(sim, courts, h, new Set(), skillOf, tp);
+      const { matches, resting } = generateRound(sim, courts, h, new Set(), skillOf, tp, to);
       rounds.push({ matches, resting });
       const nh = { partner: { ...h.partner }, opponent: { ...h.opponent } };
       const playedIds = new Set();
@@ -2042,6 +2053,8 @@ function App() {
         tp = { ...tp };
         bump(tp, pKey(m.teamA[0].id, m.teamA[1].id));
         bump(tp, pKey(m.teamB[0].id, m.teamB[1].id));
+        to = { ...to };
+        m.teamA.forEach((a) => m.teamB.forEach((b) => bump(to, pKey(a.id, b.id))));
         m.teamA.forEach((a) => m.teamB.forEach((b) => bump(nh.opponent, pKey(a.id, b.id))));
         [...m.teamA, ...m.teamB].forEach((p) => playedIds.add(p.id));
       });
@@ -2135,6 +2148,7 @@ function App() {
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
 
   const _partnerMap = todayPartnerMap();
+  const _oppMap = todayOppMap();
   // 🔮 다음 경기 예상 — 아직 "다음 경기 예약"이 없는 코트도, 지금 경기가 끝난다고 치고 미리 보여줘요 (예상이라 바뀔 수 있어요)
   const predictSig = JSON.stringify([
     Object.entries(courtMatches).filter(([, c]) => c && !c.done && c.date === todayStr() && !c.friendly).map(([cn, c]) => [cn, c.teamA.map((p) => p.id), c.teamB.map((p) => p.id), c.next ? [c.next.teamA.map((p) => p.id), c.next.teamB.map((p) => p.id)] : 0]),
@@ -2179,14 +2193,14 @@ function App() {
         const own = sim.filter((p) => nowCourt[p.id] === String(cn));
         const pool = [...assigned[cn], ...own];
         if (pool.length < 4) return;
-        const { matches } = generateRound(pool, 1, hist, new Set(), skillOf, todayPartnerMap());
+        const { matches } = generateRound(pool, 1, hist, new Set(), skillOf, todayPartnerMap(), todayOppMap());
         if (matches.length) out[cn] = matches[0];
       });
       return out;
     } catch (e) { return {}; } finally { Math.random = _origRandom; }
   }, [predictSig, matchhistory.length]);
 
-  const matchCtx = { hist, skillOf, mode: matchMode, todayPairCount, partnerToday: (x, y) => _partnerMap[pKey(x, y)] || 0, isFirstTimer: (id) => isFirstTimer(id) && skillOf(id) < 0.45, isKindOrStrong };
+  const matchCtx = { hist, skillOf, mode: matchMode, todayPairCount, partnerToday: (x, y) => _partnerMap[pKey(x, y)] || 0, opponentToday: (x, y) => _oppMap[pKey(x, y)] || 0, isFirstTimer: (id) => isFirstTimer(id) && skillOf(id) < 0.45, isKindOrStrong };
   // 첫 참석 보너스(고수와 한 팀)는 왕초보·초보처럼 실력이 낮은 첫 참석자에게만 줘요. D조 이상으로 등록한 사람은 등록한 실력 그대로 균형 맞춰요.
 
   // 대기 시간 대신: "방금 게임에 못 들어간 사람"을 다음 매칭에서 반드시 우선 배정하고, 나머지는 랜덤으로 뽑아요.
@@ -2271,6 +2285,21 @@ function App() {
     });
     return map;
   }
+  // 오늘 서로 "상대 팀"으로 맞붙은 횟수 (끝난 경기 + 지금 경기 + 예약된 다음 경기)
+  function todayOppMap() {
+    const map = {};
+    const today = todayStr();
+    const idOf = (p) => (p && p.id) || p;
+    const addVs = (A, B) => { if (A && B) A.forEach((x) => B.forEach((y) => bump(map, pKey(idOf(x), idOf(y))))); };
+    todayGames().forEach((g) => addVs(g.teamA, g.teamB));
+    Object.values(courtMatches).forEach((m) => {
+      if (m && !m.done && m.date === today && !m.friendly) {
+        addVs(m.teamA, m.teamB);
+        if (m.next) addVs(m.next.teamA, m.next.teamB);
+      }
+    });
+    return map;
+  }
   // 대기 순서로 줄 세우기. cls: 0=쉬었음, 1=직전 라운드에 뛰었음(또 뛰면 연속), 2=이미 2연속(또 뛰면 3연속 → 사실상 금지)
   function waitRank(pool) {
     const ago = agoMap();
@@ -2285,11 +2314,13 @@ function App() {
       info[p.id] = { a: lastR === null ? 9999 : Math.max(0, ri.curRound - 1 - lastR), g: gcount[p.id] || 0, ago: ago[p.id] === undefined ? 9999 : ago[p.id], cls: streakCls(ri, p.id) };
     });
     // 순서: ① 연속 여부(cls) ② 오래 쉰 라운드 수 ③ 오늘 적게 친 사람 ④ 실제로 더 오래 기다린 사람(먼저 끝난 코트) ⑤ 고정된 무작위
-    const list = pool.slice().sort((x, y) => strHash(tieSeed + x.id) - strHash(tieSeed + y.id)).sort((x, y) => info[x.id].cls - info[y.id].cls || info[y.id].a - info[x.id].a || info[x.id].g - info[y.id].g || info[y.id].ago - info[x.id].ago);
+    const rr = rerollRef.current;
+    const dp = (id) => (rr && rr.deprio.has(id) ? 1 : 0);
+    const list = pool.slice().sort((x, y) => strHash(tieSeed + (rr ? rr.seed : "") + x.id) - strHash(tieSeed + (rr ? rr.seed : "") + y.id)).sort((x, y) => info[x.id].cls - info[y.id].cls || info[y.id].a - info[x.id].a || info[x.id].g - info[y.id].g || info[y.id].ago - info[x.id].ago || dp(x.id) - dp(y.id));
     const tier = {};
     let t = -1, last = null;
     list.forEach((p) => {
-      const k = info[p.id].cls + ":" + info[p.id].a + ":" + info[p.id].g + ":" + info[p.id].ago;
+      const k = info[p.id].cls + ":" + info[p.id].a + ":" + info[p.id].g + ":" + info[p.id].ago + ":" + dp(p.id);
       if (k !== last) { t++; last = k; }
       tier[p.id] = t;
     });
@@ -3001,7 +3032,7 @@ function App() {
           const quarters = [0, 1, 2, 3].map((q) => shuffleArr(bySkill.slice(q * k, (q + 1) * k)));
           // 대부분은 "실력 4등분 → 코트마다 한 명씩" 배치, 일부(3번에 1번)는 완전 무작위 배치도 시도해서 같은 팀 반복을 피할 길을 넓혀요
           const sh = shuffleArr(picked);
-          const trial = t % 3 === 2 ? courtsToFill.map((_, i) => sh.slice(i * 4, i * 4 + 4)) : courtsToFill.map((_, i) => quarters.map((qr) => qr[i]));
+          const trial = (t % 3 === 2 || matchMode === "random") ? courtsToFill.map((_, i) => sh.slice(i * 4, i * 4 + 4)) : courtsToFill.map((_, i) => quarters.map((qr) => qr[i]));
           const total = trial.reduce((sum, four) => sum + splitScore(four, matchCtx).s, 0);
           if (total < bestTotal) { bestTotal = total; groups = trial; }
         }

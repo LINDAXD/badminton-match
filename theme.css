@@ -107,3 +107,9 @@ html, body{ overflow-x:hidden; max-width:100%; }
 .bm-chips{ flex-shrink:1; min-width:0; }
 .bm-hero-text{ padding-right:44%; }
 .bm-title{ font-size:clamp(30px,8.6vw,44px); word-break:keep-all; }
+
+/* 병아리 마스코트 이미지 */
+.bm-mascot{ width:min(50vw,230px); height:auto; filter:drop-shadow(0 10px 14px rgba(43,99,217,.18)); top:56px; }
+.bm-mascot.floaty{ animation:bmFloat 3.2s ease-in-out infinite; }
+@keyframes bmFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.bm-mascot{ right:10px; width:min(46vw,210px); }
