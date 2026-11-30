@@ -77,16 +77,16 @@ function ChickChar({ stage = 1, className, style }) {
 const CHICK_STAGES = [
   { stage: 1, name: "병아리", desc: "WCB에 온 걸 환영해요!" },
   { stage: 2, name: "연습생", desc: "조금씩 성장하는 중!" },
-  { stage: 3, name: "셔틀콕 러너", desc: "이제 제법이야!" },
+  { stage: 3, name: "배드민턴 러너", desc: "이제 제법이야!" },
   { stage: 4, name: "WCB 플레이어", desc: "실력도, 마음도 UP!" },
   { stage: 5, name: "WCB 마스터", desc: "WCB의 전설이 되어봐요!" },
 ];
 function BirdMascot({ className }) {
   // WCB 성장하는 병아리 캐릭터 (img/wcb-chick-3.png = 배드민턴 러너)
-  return <img className={className} src="./img/wcb-chick-3.png" alt="WCB 병아리" draggable="false" />;
+  return <img className={className} src="./wcb-chick-3.png" alt="WCB 병아리" draggable="false" />;
 }
 function BirdLogoMark() {
-  return <img src="./img/wcb-chick-1.png" alt="WCB" width="46" height="40" style={{ objectFit: "contain" }} draggable="false" />;
+  return <img src="./wcb-chick-1.png" alt="WCB" width="46" height="40" style={{ objectFit: "contain" }} draggable="false" />;
 }
 function strHashV(str) { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
 function Avatar({ name, side, size }) {
@@ -313,6 +313,552 @@ function generateRound(players, numCourts, hist, restIds = new Set(), skillOf = 
   }));
 
   return { matches, resting };
+}
+
+
+// ---------- WCB 라운지 (파트너 궁합 · 매칭 공정성) — 경기 기록만 읽어서 계산해요. 저장·수정은 하지 않아요 ----------
+function winnerSideOf(m) {
+  if (m.winner === "A" || m.winner === "B") return m.winner;
+  const sA = Number(m.scoreA), sB = Number(m.scoreB);
+  if (m.scoreA === "" || m.scoreB === "" || m.scoreA == null || m.scoreB == null || isNaN(sA) || isNaN(sB) || sA === sB) return null;
+  return sA > sB ? "A" : "B";
+}
+const CHEM_MIN_GAMES = 3; // 이 경기 수 미만이면 "최고 파트너/궁합 등급"을 매기지 않아요
+function partnerStatsFor(history, id) {
+  const map = {};
+  (history || []).forEach((h) => {
+    if (h.friendly) return;
+    const side = winnerSideOf(h);
+    if (!side) return; // 승패가 확정된 경기만
+    ["A", "B"].forEach((sd) => {
+      const team = (sd === "A" ? h.teamA : h.teamB) || [];
+      if (team.length !== 2 || !team.some((p) => p.id === id)) return;
+      const mate = team.find((p) => p.id !== id);
+      if (!mate) return;
+      const o = (map[mate.id] = map[mate.id] || { pid: mate.id, name: mate.name, games: 0, wins: 0 });
+      o.games++; if (side === sd) o.wins++;
+    });
+  });
+  return Object.values(map).map((o) => ({ ...o, rate: o.games ? o.wins / o.games : 0 }));
+}
+function chemLabel(o) {
+  if (o.games < CHEM_MIN_GAMES) return { text: "아직 알아가는 중", color: "#6C7A99", bg: "#EEF2FA" };
+  if (o.rate >= 0.65) return { text: "💙 찰떡 궁합", color: "#1D4FC9", bg: "#DCE9FF" };
+  if (o.rate >= 0.4) return { text: "😊 무난해요", color: "#2B63D9", bg: "#EAF1FF" };
+  return { text: "🌱 맞춰가는 중", color: "#D8503F", bg: "#FFE9E5" };
+}
+function fairnessFor(history, attendees, rounds, today) {
+  const todayH = (history || []).filter((h) => h.date === today && !h.friendly);
+  const games = {};
+  attendees.forEach((p) => { games[p.id] = 0; });
+  const pairSeen = {}, oppSeen = {};
+  let pairTotal = 0, oppTotal = 0;
+  todayH.forEach((h) => {
+    const A = (h.teamA || []).map((p) => p.id), B = (h.teamB || []).map((p) => p.id);
+    [...A, ...B].forEach((id) => { if (id in games) games[id]++; });
+    [A, B].forEach((t) => { if (t.length === 2) { const k = [...t].sort().join("|"); pairSeen[k] = (pairSeen[k] || 0) + 1; pairTotal++; } });
+    A.forEach((x) => B.forEach((y) => { const k = [x, y].sort().join("|"); oppSeen[k] = (oppSeen[k] || 0) + 1; oppTotal++; }));
+  });
+  const distinct = (o) => Object.keys(o).length;
+  const maxR = Math.max(-1, ...Object.values(rounds || {}).map((st) => Math.max(-1, ...st)));
+  const totalRounds = maxR + 1;
+  const rows = attendees.map((p) => {
+    const st = (rounds && rounds[p.id]) ? [...rounds[p.id]].sort((a, b) => a - b) : [];
+    let best = 0, run = 0, prev = -9;
+    st.forEach((r) => { run = (r === prev + 1) ? run + 1 : 1; prev = r; best = Math.max(best, run); });
+    return { id: p.id, name: p.name, games: games[p.id] || 0, rests: Math.max(0, totalRounds - st.length), streak: best };
+  }).sort((a, b) => b.games - a.games || a.name.localeCompare(b.name));
+  const vals = rows.map((r) => r.games);
+  const max = vals.length ? Math.max(...vals) : 0, min = vals.length ? Math.min(...vals) : 0;
+  return {
+    totalGames: todayH.length, rows, max, min, diff: max - min,
+    maxNames: rows.filter((r) => r.games === max).map((r) => r.name),
+    minNames: rows.filter((r) => r.games === min).map((r) => r.name),
+    pairRepeat: pairTotal ? (pairTotal - distinct(pairSeen)) / pairTotal : null,
+    oppRepeat: oppTotal ? (oppTotal - distinct(oppSeen)) / oppTotal : null,
+    pairTotal, oppTotal,
+  };
+}
+
+const XP_STAGES = [
+  { xp: 0, name: "병아리", tag: "WCB 가입! 아직 아무것도 모르는 중!" },
+  { xp: 100, name: "연습생", tag: "조금씩 배드민턴에 익숙해지는 중!" },
+  { xp: 300, name: "배드민턴 러너", tag: "이제 제법 실력자!" },
+  { xp: 600, name: "WCB 플레이어", tag: "WCB와 함께하는 진정한 배드민턴러!" },
+  { xp: 1000, name: "WCB 마스터", tag: "WCB의 전설이 되다!" },
+];
+const XP_PER_GAME = 10, XP_PER_DAY = 30, XP_PER_MISSION = 20; // 승패와 상관없이 "참여"로만 쌓여요
+function chickStageFor(xp) {
+  let i = 0;
+  XP_STAGES.forEach((s, k) => { if (xp >= s.xp) i = k; });
+  const next = XP_STAGES[i + 1] || null;
+  return { idx: i, stage: XP_STAGES[i], next, into: xp - XP_STAGES[i].xp, need: next ? next.xp - XP_STAGES[i].xp : 0 };
+}
+function cuteTier(tier) {
+  return ({ "평가중": "🥚 평가 중", D: "🌱 새싹 (D)", C: "🌼 꽃봉오리 (C)", B: "🏸 날개짓 (B)", A: "⭐ 반짝이 (A)" })[tier] || "🥚 평가 중";
+}
+function profileStatsFor(history, checkinlog, id, today) {
+  const mine = (history || []).filter((h) => !h.friendly && ((h.teamA || []).some((p) => p.id === id) || (h.teamB || []).some((p) => p.id === id)));
+  let wins = 0, losses = 0;
+  const days = new Set();
+  mine.forEach((h) => {
+    if (h.date) days.add(h.date);
+    const inA = (h.teamA || []).some((p) => p.id === id);
+    const side = winnerSideOf(h);
+    if (!side) return;
+    if ((inA && side === "A") || (!inA && side === "B")) wins++; else losses++;
+  });
+  (checkinlog || []).forEach((c) => { if (c.memberId === id && c.date) days.add(c.date); });
+  const asc = [...mine].reverse(); // 기록은 최신순으로 저장돼 있어서 뒤집으면 오래된 순서
+  const series = asc.filter((h) => h.skillDeltas && h.skillDeltas[id]).map((h) => ({ date: h.date, before: h.skillDeltas[id].before, after: h.skillDeltas[id].after }));
+  const month = (today || "").slice(0, 7);
+  const monthDelta = series.filter((p) => (p.date || "").slice(0, 7) === month).reduce((sum, p) => sum + (p.after - p.before), 0);
+  const monthGames = series.filter((p) => (p.date || "").slice(0, 7) === month).length;
+  const recent = mine.slice(0, 5).map((h) => {
+    const inA = (h.teamA || []).some((p) => p.id === id);
+    const my = (inA ? h.teamA : h.teamB) || [], opp = (inA ? h.teamB : h.teamA) || [];
+    const side = winnerSideOf(h);
+    const d = h.skillDeltas && h.skillDeltas[id] ? h.skillDeltas[id].after - h.skillDeltas[id].before : null;
+    return { date: h.date, mate: (my.find((p) => p.id !== id) || {}).name || "-", opp: opp.map((p) => p.name).join("·"), score: (h.scoreA !== "" && h.scoreA != null && h.scoreB !== "" && h.scoreB != null) ? (inA ? `${h.scoreA}:${h.scoreB}` : `${h.scoreB}:${h.scoreA}`) : "", res: !side ? null : ((inA && side === "A") || (!inA && side === "B")) ? "W" : "L", delta: d };
+  });
+  const gamesAll = mine.length;
+  let missionDone = 0;
+  [...days].forEach((dt) => { missionDone += missionsFor(history, id, dt).filter((m) => m.done).length; });
+  const xp = gamesAll * XP_PER_GAME + days.size * XP_PER_DAY + missionDone * XP_PER_MISSION;
+  // 파트너 수·연승 (배지용)
+  const partners = new Set(); let streak = 0, bestStreak = 0;
+  asc.forEach((h) => {
+    const inA = (h.teamA || []).some((p) => p.id === id);
+    ((inA ? h.teamA : h.teamB) || []).forEach((p) => { if (p.id !== id) partners.add(p.id); });
+    const sd = winnerSideOf(h);
+    if (!sd) return;
+    const won = (inA && sd === "A") || (!inA && sd === "B");
+    streak = won ? streak + 1 : 0; if (streak > bestStreak) bestStreak = streak;
+  });
+  return { missionDone, partnerCount: partners.size, bestStreak, gamesAll, games: wins + losses, wins, losses, rate: wins + losses ? wins / (wins + losses) : null, series, monthDelta, monthGames, recent, days: days.size, xp };
+}
+function ChickImg({ n, size, locked }) {
+  const [bad, setBad] = useState(false);
+  if (bad) return <span style={{ fontSize: size * 0.7, lineHeight: 1 }}>🐥</span>;
+  return <img src={`./wcb-chick-${n}.png`} alt="" onError={() => setBad(true)} draggable="false" style={{ height: size, width: "auto", maxWidth: "100%", objectFit: "contain", filter: locked ? "grayscale(1) opacity(.35)" : "none" }} />;
+}
+function MmrChart({ series }) {
+  const pts = series.slice(-30);
+  if (pts.length < 2) return <p className="text-xs text-stone-400 py-6 text-center">점수가 바뀐 경기가 2개 이상 쌓이면 그래프가 보여요.</p>;
+  const vals = pts.map((p) => p.after);
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(1, hi - lo);
+  const W = 300, H = 110, px = 12, py = 14;
+  const xy = pts.map((p, i) => [px + (i * (W - 2 * px)) / (pts.length - 1), H - py - ((p.after - lo) / span) * (H - 2 * py)]);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 130 }}>
+      <polyline points={xy.map((q) => q.join(",")).join(" ")} fill="none" stroke="#2B63D9" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      {xy.map((q, i) => <circle key={i} cx={q[0]} cy={q[1]} r={i === xy.length - 1 ? 4.5 : 2.5} fill={i === xy.length - 1 ? "#F26B5B" : "#fff"} stroke="#2B63D9" strokeWidth="2" />)}
+      <text x={px} y={10} fontSize="9" fill="#8C99B8">{hi}</text>
+      <text x={px} y={H - 2} fontSize="9" fill="#8C99B8">{lo}</text>
+      <text x={W - px} y={xy[xy.length - 1][1] - 8} fontSize="10" fontWeight="700" textAnchor="end" fill="#F26B5B">{vals[vals.length - 1]}</text>
+    </svg>
+  );
+}
+
+// 오늘의 미션: 기록(history)에서 바로 계산해요. 따로 저장하는 데이터가 없어서 어긋날 일이 없어요.
+function missionsFor(history, id, date) {
+  const all = (history || []).filter((h) => !h.friendly && ((h.teamA || []).some((p) => p.id === id) || (h.teamB || []).some((p) => p.id === id)));
+  const day = all.filter((h) => h.date === date);
+  const before = all.filter((h) => (h.date || "") < date);
+  const oldMates = new Set();
+  before.forEach((h) => { const inA = (h.teamA || []).some((p) => p.id === id); ((inA ? h.teamA : h.teamB) || []).forEach((p) => { if (p.id !== id) oldMates.add(p.id); }); });
+  const todayMates = new Set(), met = new Set();
+  day.forEach((h) => {
+    const inA = (h.teamA || []).some((p) => p.id === id);
+    ((inA ? h.teamA : h.teamB) || []).forEach((p) => { if (p.id !== id) todayMates.add(p.id); });
+    [...(h.teamA || []), ...(h.teamB || [])].forEach((p) => { if (p.id !== id) met.add(p.id); });
+  });
+  const newMates = [...todayMates].filter((x) => !oldMates.has(x)).length;
+  return [
+    { key: "g3", icon: "🏸", title: "오늘 3경기 하기", prog: Math.min(day.length, 3), goal: 3, done: day.length >= 3 },
+    { key: "new", icon: "🤝", title: "처음 만나는 파트너와 한 팀 되기", prog: Math.min(newMates, 1), goal: 1, done: newMates >= 1 },
+    { key: "met", icon: "👋", title: "서로 다른 5명과 같은 코트에서 만나기", prog: Math.min(met.size, 5), goal: 5, done: met.size >= 5 },
+  ];
+}
+const BADGE_DEFS = [
+  { key: "first", icon: "🐣", name: "첫 경기", desc: "첫 경기를 했어요", ok: (s) => s.gamesAll >= 1 },
+  { key: "g10", icon: "🏸", name: "10경기", desc: "경기 10번 달성", ok: (s) => s.gamesAll >= 10 },
+  { key: "g50", icon: "💪", name: "50경기", desc: "경기 50번 달성", ok: (s) => s.gamesAll >= 50 },
+  { key: "d5", icon: "📅", name: "개근 도전", desc: "5일 참석", ok: (s) => s.days >= 5 },
+  { key: "d20", icon: "🗓️", name: "WCB 단골", desc: "20일 참석", ok: (s) => s.days >= 20 },
+  { key: "p5", icon: "🤝", name: "친구 만들기", desc: "파트너 5명과 한 팀", ok: (s) => s.partnerCount >= 5 },
+  { key: "p10", icon: "🌈", name: "마당발", desc: "파트너 10명과 한 팀", ok: (s) => s.partnerCount >= 10 },
+  { key: "w10", icon: "🏅", name: "10승", desc: "10승 달성", ok: (s) => s.wins >= 10 },
+  { key: "s3", icon: "🔥", name: "3연승", desc: "3연승을 했어요", ok: (s) => s.bestStreak >= 3 },
+  { key: "m5", icon: "🎯", name: "미션 5개", desc: "미션 5개 달성", ok: (s) => s.missionDone >= 5 },
+];
+// 명예의 전당(이번 달): 기록에서 계산. 기준 미달이면 비워둬요.
+function hallOfFame(history, checkinlog, roster, today) {
+  const month = (today || "").slice(0, 7);
+  const rows = roster.map((m) => {
+    const sub = (history || []).filter((h) => (h.date || "").slice(0, 7) === month);
+    const st = profileStatsFor(sub, (checkinlog || []).filter((c) => (c.date || "").slice(0, 7) === month), m.id, today);
+    return { id: m.id, name: m.name, st };
+  }).filter((r) => r.st.gamesAll > 0);
+  const top = (list, val, ok) => { const c = list.filter((r) => ok(r)); if (!c.length) return null; const mx = Math.max(...c.map(val)); return { v: mx, who: c.filter((r) => val(r) === mx) }; };
+  return {
+    games: top(rows, (r) => r.st.gamesAll, () => true),
+    days: top(rows, (r) => r.st.days, () => true),
+    rate: top(rows, (r) => Math.round((r.st.wins / Math.max(1, r.st.games)) * 100), (r) => r.st.games >= 5),
+    gain: top(rows, (r) => r.st.monthDelta, (r) => r.st.monthGames >= 3 && r.st.monthDelta > 0),
+    mates: top(rows, (r) => r.st.partnerCount, () => true),
+    count: rows.length,
+  };
+}
+// 공유 이미지(캔버스로 직접 그려요)
+function makeReportImage({ name, month, st, cs, tierText, mmr }) {
+  return new Promise((resolve) => {
+    const W = 900, H = 1200, c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d");
+    const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, "#EAF1FF"); grad.addColorStop(1, "#FFFFFF");
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    const rr = (x, y, w, h, r, f) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fillStyle = f; g.fill(); };
+    const T = (t, x, y, size, color, weight, align) => { g.font = `${weight || 800} ${size}px sans-serif`; g.fillStyle = color; g.textAlign = align || "left"; g.fillText(t, x, y); };
+    T("WCB", 60, 100, 56, "#1B2B5A"); T(`${month} 성장 리포트`, 60, 160, 34, "#2B63D9", 700);
+    rr(60, 200, 780, 330, 40, "#FFFFFF");
+    const draw = (img) => {
+      if (img) { const k = Math.min(280 / img.width, 280 / img.height); const w = img.width * k, h = img.height * k; g.drawImage(img, 90 + (280 - w) / 2, 225 + (280 - h) / 2, w, h); }
+      else T("🐥", 160, 420, 150, "#000", 400);
+      T(`${cs.idx + 1}단계`, 420, 300, 30, "#8C99B8", 700); T(cs.stage.name, 420, 365, 56, "#1B2B5A");
+      T(`${st.xp} XP`, 420, 425, 36, "#2B63D9");
+      rr(420, 450, 380, 28, 14, "#EEF2FA");
+      const pct = cs.next ? Math.min(1, cs.into / cs.need) : 1; rr(420, 450, Math.max(28, 380 * pct), 28, 14, "#FFB300");
+      T(name, 60, 610, 58, "#1B2B5A");
+      const items = [["경기", st.games], ["승", st.wins], ["패", st.losses], ["승률", st.rate === null ? "-" : Math.round(st.rate * 100) + "%"]];
+      items.forEach((it, i) => { const x = 60 + i * 200; rr(x, 640, 180, 150, 30, "#F4F8FF"); T(String(it[1]), x + 90, 725, 52, "#1B2B5A", 800, "center"); T(it[0], x + 90, 770, 26, "#8C99B8", 700, "center"); });
+      rr(60, 820, 780, 150, 30, "#F4F8FF");
+      T("이번 달 MMR 변화", 90, 880, 28, "#8C99B8", 700);
+      T(st.monthGames > 0 ? `${st.monthDelta > 0 ? "+" : ""}${st.monthDelta}` : "-", 90, 945, 56, st.monthDelta >= 0 ? "#2B63D9" : "#D8503F");
+      T(mmr === null ? "MMR 평가 전" : `MMR ${mmr} · ${tierText}`, 810, 945, 34, "#1B2B5A", 800, "right");
+      T(`참석 ${st.days}일 · 파트너 ${st.partnerCount}명 · 최장 ${st.bestStreak}연승`, 450, 1040, 30, "#4A5878", 700, "center");
+      T("함께 즐겁게, 공평하게!  WCB", 450, 1120, 30, "#2B63D9", 800, "center");
+      c.toBlob((b) => resolve(b), "image/png");
+    };
+    const im = new Image(); im.onload = () => draw(im); im.onerror = () => draw(null); im.src = `./wcb-chick-${cs.idx + 1}.png`;
+  });
+}
+
+function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog }) {
+  const [view, setView] = useState("home");
+  const [busy, setBusy] = useState(false);
+  const [who, setWho] = useState(() => (myId && roster.some((r) => r.id === myId) ? myId : ""));
+  const sorted = React.useMemo(() => [...roster].sort((a, b) => (a.name || "").localeCompare(b.name || "")), [roster]);
+  const cur = who || (sorted[0] && sorted[0].id) || "";
+  const attendeeIds = new Set(players.map((p) => p.id));
+  const cards = [
+    ["profile", "👤", "나의 프로필", "점수·최근 경기·성장", true],
+    ["chem", "🤝", "파트너 궁합", "함께 친 경기와 승률", true],
+    ["fair", "⚖️", "매칭 공정성", "오늘 게임 수·쉬는 횟수", true],
+    ["mission", "🎯", "오늘의 미션", "3가지 미션과 보너스 XP", true],
+    ["hall", "🏆", "명예의 전당", "이번 달 1등들", true],
+    ["report", "📈", "성장 리포트", "내 한 달 + 공유 이미지", true],
+    ["badge", "🐥", "캐릭터·배지", "성장 단계와 배지", true],
+  ];
+  const memberPicker = (<select value={cur} onChange={(e) => setWho(e.target.value)} className="flex-1 rounded-full border border-stone-200 bg-white px-4 py-2 text-sm font-bold" style={{ color: "var(--bc-navy)" }}>{sorted.map((m) => (<option key={m.id} value={m.id}>{m.name}{m.id === myId ? " (나)" : ""}</option>))}</select>);
+  const back = (<button onClick={() => setView("home")} className="text-xs font-bold px-3 py-2 rounded-full border border-stone-200 bg-white text-stone-500">← 라운지</button>);
+  if (view === "mission") {
+    const ms = missionsFor(history, cur, today);
+    const st0 = profileStatsFor(history, checkinlog, cur, today);
+    return (
+      <section className="px-4 mt-4 space-y-3">
+        <div className="flex items-center gap-2">{back}{memberPicker}</div>
+        <div className="bc-card p-4">
+          <p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>오늘의 미션 · {ms.filter((m) => m.done).length}/{ms.length}</p>
+          <p className="text-[11px] text-stone-400 mt-0.5">달성하면 미션마다 {XP_PER_MISSION} XP! (이기고 지는 건 상관없어요)</p>
+          <div className="space-y-2.5 mt-3">
+            {ms.map((m) => (
+              <div key={m.key} className="rounded-2xl p-3" style={{ backgroundColor: m.done ? "#EAF1FF" : "#F8FAFF" }}>
+                <div className="flex items-center gap-2"><span style={{ fontSize: 22 }}>{m.icon}</span><p className="text-sm font-bold flex-1" style={{ color: "var(--bc-navy)" }}>{m.title}</p><span className="text-xs font-black" style={{ color: m.done ? "var(--bc-blue)" : "#9AA7C4" }}>{m.done ? "완료 ✓" : `${m.prog}/${m.goal}`}</span></div>
+                <div className="mt-2 h-2 rounded-full overflow-hidden" style={{ backgroundColor: "#E3EAF8" }}><div style={{ width: `${(m.prog / m.goal) * 100}%`, height: "100%", background: m.done ? "#2B63D9" : "#8FB0F2" }} /></div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-stone-400 mt-3">지금까지 달성한 미션 {st0.missionDone}개 · 경기 결과가 기록되면 자동으로 반영돼요.</p>
+        </div>
+      </section>
+    );
+  }
+  if (view === "hall") {
+    const hf = hallOfFame(history, checkinlog, roster, today);
+    const rowsDef = [
+      ["🏸", "경기왕", hf.games, (v) => `${v}경기`],
+      ["📅", "개근왕", hf.days, (v) => `${v}일 참석`],
+      ["🎯", "승률왕 (5경기 이상)", hf.rate, (v) => `${v}%`],
+      ["📈", "MMR 상승왕 (3경기 이상)", hf.gain, (v) => `+${v}`],
+      ["🤝", "마당발", hf.mates, (v) => `파트너 ${v}명`],
+    ];
+    return (
+      <section className="px-4 mt-4 space-y-3">
+        <div className="flex items-center gap-2">{back}<p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>{(today || "").slice(5, 7)}월 명예의 전당</p></div>
+        {hf.count === 0 ? (<div className="bc-card p-4"><p className="text-xs text-stone-400">이번 달 기록된 경기가 아직 없어요.</p></div>) : rowsDef.map(([ic, title, h, fmt]) => (
+          <div key={title} className="bc-card p-4">
+            <p className="text-[11px] font-bold text-stone-400">{ic} {title}</p>
+            {h ? (<><p className="text-lg font-black mt-1" style={{ color: "var(--bc-navy)" }}>{h.who.map((w) => w.name).join(", ")}</p><p className="text-xs" style={{ color: "var(--bc-blue)" }}>{fmt(h.v)}{h.who.length > 1 ? " (공동)" : ""}</p></>) : (<p className="text-xs text-stone-400 mt-1">아직 기준을 채운 사람이 없어요.</p>)}
+          </div>
+        ))}
+        <p className="text-[10px] text-stone-400">이번 달 기록된 경기만 계산해요. 친선(점수 제외) 경기는 빼요.</p>
+      </section>
+    );
+  }
+  if (view === "report") {
+    const mo = (today || "").slice(0, 7);
+    const m = roster.find((r) => r.id === cur) || {};
+    const stAll = profileStatsFor(history, checkinlog, cur, today);
+    const stM = profileStatsFor((history || []).filter((h) => (h.date || "").slice(0, 7) === mo), (checkinlog || []).filter((c) => (c.date || "").slice(0, 7) === mo), cur, today);
+    const cs = chickStageFor(stAll.xp);
+    const hasScore = typeof m.skillScore === "number";
+    const mmr = hasScore ? Math.round(m.skillScore) : null;
+    const tierText = hasScore ? cuteTier(tierForScore(mmr, stAll.games)) : "";
+    const share = async () => {
+      setBusy(true);
+      try {
+        const blob = await makeReportImage({ name: m.name || "", month: `${(today || "").slice(5, 7)}월`, st: { ...stM, xp: stAll.xp, partnerCount: stM.partnerCount, bestStreak: stM.bestStreak }, cs, tierText, mmr });
+        if (!blob) throw new Error("no blob");
+        const file = new File([blob], `WCB-${m.name || "report"}-${mo}.png`, { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "WCB 성장 리포트" }); }
+        else { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); }
+      } catch (e) { if (!e || e.name !== "AbortError") window.alert("이미지를 만들지 못했어요. 다시 눌러주세요."); }
+      setBusy(false);
+    };
+    return (
+      <section className="px-4 mt-4 space-y-3">
+        <div className="flex items-center gap-2">{back}{memberPicker}</div>
+        <div className="bc-card p-4">
+          <p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>{(today || "").slice(5, 7)}월 성장 리포트 · {m.name}</p>
+          {stM.gamesAll === 0 ? (<p className="text-xs text-stone-400 mt-3">이번 달 기록된 경기가 아직 없어요.</p>) : (<>
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              {[["이번 달 경기", stM.gamesAll + "경기"], ["승 / 패", `${stM.wins}승 ${stM.losses}패`], ["승률", stM.rate === null ? "-" : Math.round(stM.rate * 100) + "%"], ["MMR 변화", stM.monthGames ? `${stM.monthDelta > 0 ? "+" : ""}${stM.monthDelta}` : "-"], ["참석", stM.days + "일"], ["함께한 파트너", stM.partnerCount + "명"]].map(([k, v]) => (<div key={k} className="rounded-2xl p-3" style={{ backgroundColor: "#F4F8FF" }}><p className="text-[10px] text-stone-400">{k}</p><p className="text-base font-black" style={{ color: "var(--bc-navy)" }}>{v}</p></div>))}
+            </div>
+            <p className="text-xs text-stone-500 mt-3">지금 성장 단계: <b>{cs.idx + 1}단계 {cs.stage.name}</b> ({stAll.xp} XP)</p>
+          </>)}
+          <button disabled={busy || stM.gamesAll === 0} onClick={share} className="mt-4 w-full rounded-full py-3 text-sm font-black text-white" style={{ background: stM.gamesAll === 0 ? "#B8C4DD" : "linear-gradient(90deg,#2B63D9,#4F86F0)" }}>{busy ? "만드는 중…" : "📤 공유 이미지 만들기"}</button>
+          <p className="text-[10px] text-stone-400 mt-2">폰에서는 공유 창이 열리고, 안 열리면 이미지로 저장돼요.</p>
+        </div>
+      </section>
+    );
+  }
+  if (view === "profile" || view === "badge") {
+    const m = roster.find((r) => r.id === cur) || {};
+    const st = profileStatsFor(history, checkinlog, cur, today);
+    const cs = chickStageFor(st.xp);
+    const hasScore = typeof m.skillScore === "number";
+    const mmr = hasScore ? Math.round(m.skillScore) : null;
+    const tier = hasScore ? tierForScore(mmr, st.games) : null;
+    const pct = cs.next ? Math.min(100, Math.round((cs.into / cs.need) * 100)) : 100;
+    const header = (
+      <div className="flex items-center gap-2">{back}{memberPicker}</div>
+    );
+    const charCard = (
+      <div className="bc-card p-4">
+        <div className="flex items-center gap-4">
+          <div style={{ width: 118, height: 118, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 28, background: "linear-gradient(160deg,#EAF1FF,#F7FAFF)" }}><ChickImg n={cs.idx + 1} size={104} /></div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold text-stone-400">{cs.idx + 1}단계</p>
+            <p className="text-lg font-black" style={{ color: "var(--bc-navy)" }}>{cs.stage.name}</p>
+            <p className="text-[11px] text-stone-500 leading-snug">{cs.stage.tag}</p>
+          </div>
+        </div>
+        <div className="mt-3">
+          <div className="flex justify-between text-[11px] font-bold" style={{ color: "var(--bc-blue)" }}><span>경험치 {st.xp} XP</span><span>{cs.next ? `다음 단계까지 ${cs.next.xp - st.xp} XP` : "최고 단계예요!"}</span></div>
+          <div className="mt-1 h-3 rounded-full overflow-hidden" style={{ backgroundColor: "#EEF2FA" }}><div style={{ width: `${pct}%`, height: "100%", background: "linear-gradient(90deg,#FFD66B,#FFB300)" }} /></div>
+        </div>
+      </div>
+    );
+    if (view === "badge") {
+      return (
+        <section className="px-4 mt-4 space-y-3">
+          {header}
+          {charCard}
+          <div className="bc-card p-4">
+            <p className="text-sm font-black mb-3" style={{ color: "var(--bc-navy)" }}>성장 단계</p>
+            <div className="space-y-2.5">
+              {XP_STAGES.map((sg, i) => (
+                <div key={sg.name} className="flex items-center gap-3 rounded-2xl p-2" style={{ backgroundColor: i === cs.idx ? "#EAF1FF" : "transparent" }}>
+                  <div style={{ width: 62, height: 62, display: "flex", alignItems: "center", justifyContent: "center" }}><ChickImg n={i + 1} size={56} locked={i > cs.idx} /></div>
+                  <div className="min-w-0"><p className="text-sm font-black" style={{ color: i > cs.idx ? "#9AA7C4" : "var(--bc-navy)" }}>{i + 1}단계 · {sg.name}</p><p className="text-[11px] text-stone-400">{sg.xp} XP부터 · {sg.tag}</p></div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="bc-card p-4">
+            <p className="text-sm font-black mb-2" style={{ color: "var(--bc-navy)" }}>경험치는 이렇게 쌓여요</p>
+            <p className="text-xs text-stone-600 leading-relaxed">· 경기를 한 번 하면 <b>{XP_PER_GAME} XP</b> (이기든 지든 똑같아요)<br />· 모임에 참석한 날마다 <b>{XP_PER_DAY} XP</b><br />· 미션을 달성할 때마다 <b>{XP_PER_MISSION} XP</b></p>
+            <p className="text-[11px] text-stone-400 mt-2">지금까지: 경기 {st.gamesAll}×{XP_PER_GAME} + 참석 {st.days}일×{XP_PER_DAY} + 미션 {st.missionDone}개×{XP_PER_MISSION} = {st.xp} XP</p>
+          </div>
+          <div className="bc-card p-4">
+            <p className="text-sm font-black mb-3" style={{ color: "var(--bc-navy)" }}>배지 {BADGE_DEFS.filter((b) => b.ok(st)).length}/{BADGE_DEFS.length}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {BADGE_DEFS.map((b) => { const on = b.ok(st); return (
+                <div key={b.key} className="rounded-2xl p-2.5 text-center" style={{ backgroundColor: on ? "#EAF1FF" : "#F4F5F8", opacity: on ? 1 : 0.55 }}>
+                  <div style={{ fontSize: 28, filter: on ? "none" : "grayscale(1)" }}>{b.icon}</div>
+                  <p className="text-[11px] font-black mt-1" style={{ color: "var(--bc-navy)" }}>{b.name}</p>
+                  <p className="text-[10px] text-stone-400 leading-tight">{b.desc}</p>
+                </div>); })}
+            </div>
+          </div>
+        </section>
+      );
+    }
+    return (
+      <section className="px-4 mt-4 space-y-3">
+        {header}
+        {charCard}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bc-card p-4"><p className="text-[11px] font-bold text-stone-400">현재 MMR</p>{hasScore ? (<><p className="text-2xl font-black mt-1" style={{ color: "var(--bc-navy)" }}>{mmr}</p><p className="text-xs mt-0.5" style={{ color: "var(--bc-blue)" }}>{cuteTier(tier)}</p></>) : (<p className="text-xs text-stone-400 mt-2 leading-snug">아직 점수가 없어요. 첫 경기 결과가 확정되면 생겨요.</p>)}</div>
+          <div className="bc-card p-4"><p className="text-[11px] font-bold text-stone-400">이번 달 MMR 변화</p>{st.monthGames > 0 ? (<><p className="text-2xl font-black mt-1" style={{ color: st.monthDelta >= 0 ? "var(--bc-blue)" : "#D8503F" }}>{st.monthDelta > 0 ? "+" : ""}{st.monthDelta}</p><p className="text-xs text-stone-500 mt-0.5">{st.monthGames}경기 반영</p></>) : (<p className="text-xs text-stone-400 mt-2 leading-snug">이번 달 점수가 바뀐 경기가 아직 없어요.</p>)}</div>
+        </div>
+        <div className="bc-card p-4">
+          <p className="text-sm font-black mb-2" style={{ color: "var(--bc-navy)" }}>전적</p>
+          <div className="grid grid-cols-4 gap-2 text-center">
+            {[["경기", st.games], ["승", st.wins], ["패", st.losses], ["승률", st.rate === null ? "-" : Math.round(st.rate * 100) + "%"]].map(([k, v]) => (<div key={k} className="rounded-2xl p-2.5" style={{ backgroundColor: "#F4F8FF" }}><p className="text-[10px] text-stone-400">{k}</p><p className="text-lg font-black" style={{ color: "var(--bc-navy)" }}>{v}</p></div>))}
+          </div>
+          <p className="text-[10px] text-stone-400 mt-2">승패가 확정된 경기만 세요.{st.gamesAll > st.games ? ` (점수 입력 대기 ${st.gamesAll - st.games}경기는 제외)` : ""}</p>
+        </div>
+        <div className="bc-card p-4">
+          <p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>MMR 변화 그래프</p>
+          <MmrChart series={st.series} />
+        </div>
+        <div className="bc-card p-4">
+          <p className="text-sm font-black mb-2" style={{ color: "var(--bc-navy)" }}>최근 5경기</p>
+          {st.recent.length === 0 ? <p className="text-xs text-stone-400">아직 경기 기록이 없어요.</p> : (
+            <div className="space-y-2">
+              {st.recent.map((r, i) => (
+                <div key={i} className="flex items-center gap-3 rounded-2xl p-2.5" style={{ backgroundColor: "#F8FAFF" }}>
+                  <span className="text-[11px] font-black px-2.5 py-1.5 rounded-full shrink-0" style={r.res === "W" ? { backgroundColor: "#DCE9FF", color: "#1D4FC9" } : r.res === "L" ? { backgroundColor: "#FFE9E5", color: "#D8503F" } : { backgroundColor: "#EEF2FA", color: "#6C7A99" }}>{r.res === "W" ? "승" : r.res === "L" ? "패" : "대기"}</span>
+                  <div className="min-w-0 flex-1"><p className="text-xs font-bold truncate" style={{ color: "var(--bc-navy)" }}>{r.mate}와 함께 · vs {r.opp}</p><p className="text-[10px] text-stone-400">{(r.date || "").slice(5)} {r.score && `· ${r.score}`}</p></div>
+                  {r.delta !== null && <span className="text-xs font-black shrink-0" style={{ color: r.delta >= 0 ? "var(--bc-blue)" : "#D8503F" }}>{r.delta > 0 ? "+" : ""}{r.delta}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
+  if (view === "chem") {
+    const stats = partnerStatsFor(history, cur).sort((a, b) => b.games - a.games || b.rate - a.rate);
+    const topGames = stats.length ? stats[0].games : 0;
+    const most = stats.filter((s) => s.games === topGames);
+    const qual = stats.filter((s) => s.games >= CHEM_MIN_GAMES);
+    const bestRate = qual.length ? Math.max(...qual.map((s) => s.rate)) : null;
+    const best = bestRate === null ? [] : qual.filter((s) => s.rate === bestRate);
+    const metIds = new Set(stats.map((s) => s.pid));
+    const notYet = sorted.filter((m) => m.id !== cur && !metIds.has(m.id));
+    const recs = notYet.filter((m) => attendeeIds.has(m.id)).slice(0, 4);
+    const fallbackRec = recs.length ? [] : stats.filter((s) => attendeeIds.has(s.pid)).sort((a, b) => a.games - b.games).slice(0, 3);
+    return (
+      <section className="px-4 mt-4 space-y-3">
+        <div className="flex items-center gap-2">{back}
+          <select value={cur} onChange={(e) => setWho(e.target.value)} className="flex-1 rounded-full border border-stone-200 bg-white px-4 py-2 text-sm font-bold" style={{ color: "var(--bc-navy)" }}>
+            {sorted.map((m) => (<option key={m.id} value={m.id}>{m.name}{m.id === myId ? " (나)" : ""}</option>))}
+          </select>
+        </div>
+        {stats.length === 0 ? (
+          <div className="bc-card p-5 text-center text-sm text-stone-500">아직 승패가 확정된 복식 경기가 없어요.<br /><span className="text-xs text-stone-400">경기가 기록되면 여기에 파트너별 기록이 쌓여요.</span></div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bc-card p-4"><p className="text-[11px] font-bold text-stone-400">가장 많이 함께한 파트너</p><p className="text-lg font-black mt-1" style={{ color: "var(--bc-navy)" }}>{most.map((s) => s.name).join(", ")}</p><p className="text-xs text-stone-500 mt-0.5">{topGames}경기</p></div>
+              <div className="bc-card p-4"><p className="text-[11px] font-bold text-stone-400">승률 최고 파트너</p>{best.length ? (<><p className="text-lg font-black mt-1" style={{ color: "var(--bc-blue)" }}>{best.map((s) => s.name).join(", ")}</p><p className="text-xs text-stone-500 mt-0.5">{Math.round(bestRate * 100)}% · {best[0].games}경기</p></>) : (<p className="text-xs text-stone-400 mt-2 leading-snug">{CHEM_MIN_GAMES}경기 이상 함께한 파트너가 생기면 보여요</p>)}</div>
+            </div>
+            <div className="bc-card p-4">
+              <p className="text-sm font-black mb-3" style={{ color: "var(--bc-navy)" }}>파트너별 기록</p>
+              <div className="space-y-3">
+                {stats.map((s) => { const lb = chemLabel(s); return (
+                  <div key={s.pid}>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold" style={{ color: "var(--bc-navy)" }}>{s.name}</p>
+                      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ color: lb.color, backgroundColor: lb.bg }}>{lb.text}</span>
+                    </div>
+                    <div className="mt-1.5 h-2.5 rounded-full overflow-hidden" style={{ backgroundColor: "#EEF2FA" }}>
+                      <div style={{ width: `${Math.max(6, (s.games / (topGames || 1)) * 100)}%`, height: "100%", background: "linear-gradient(90deg,#7FA8FF,#2B63D9)" }} />
+                    </div>
+                    <p className="text-[11px] text-stone-500 mt-1">{s.games}경기 · {s.wins}승 {s.games - s.wins}패 · 승률 {Math.round(s.rate * 100)}%</p>
+                  </div>
+                ); })}
+              </div>
+              <p className="text-[10px] text-stone-400 mt-3">※ {CHEM_MIN_GAMES}경기 미만은 궁합 등급을 매기지 않아요. 승패가 확정된 복식 경기만 세요.</p>
+            </div>
+          </>
+        )}
+        <div className="bc-card p-4">
+          <p className="text-sm font-black mb-2" style={{ color: "var(--bc-navy)" }}>🎯 새 파트너 추천</p>
+          {recs.length > 0 ? (
+            <><p className="text-[11px] text-stone-400 mb-2">오늘 참석했고, 아직 한 팀이 된 적 없는 사람이에요.</p>
+            <div className="flex flex-wrap gap-2">{recs.map((m) => (<span key={m.id} className="px-3 py-1.5 rounded-full text-sm font-bold" style={{ backgroundColor: "var(--bc-blue-soft)", color: "var(--bc-blue)" }}>{m.name}</span>))}</div></>
+          ) : fallbackRec.length > 0 ? (
+            <><p className="text-[11px] text-stone-400 mb-2">오늘 참석자 중 새로운 사람은 없어서, 함께 적게 해본 파트너예요.</p>
+            <div className="flex flex-wrap gap-2">{fallbackRec.map((s) => (<span key={s.pid} className="px-3 py-1.5 rounded-full text-sm font-bold" style={{ backgroundColor: "var(--bc-blue-soft)", color: "var(--bc-blue)" }}>{s.name} · {s.games}경기</span>))}</div></>
+          ) : (<p className="text-xs text-stone-400">오늘 추천할 참석자가 아직 없어요.</p>)}
+          {notYet.length > 0 && (<div className="mt-3 pt-3 border-t" style={{ borderColor: "var(--bc-line)" }}><p className="text-[11px] font-bold text-stone-400 mb-1.5">아직 함께 경기하지 않은 회원 ({notYet.length}명)</p><div className="flex flex-wrap gap-1.5">{notYet.map((m) => (<span key={m.id} className="px-2.5 py-1 rounded-full text-xs border" style={attendeeIds.has(m.id) ? { borderColor: "#BFD6FF", backgroundColor: "#F4F8FF", color: "var(--bc-blue)", fontWeight: 700 } : { borderColor: "var(--bc-line)", color: "#7C8494" }}>{m.name}</span>))}</div><p className="text-[10px] text-stone-400 mt-1.5">파란 글씨는 오늘 참석한 사람이에요.</p></div>)}
+        </div>
+      </section>
+    );
+  }
+  if (view === "fair") {
+    const f = fairnessFor(history, players, rounds, today);
+    const verdict = f.totalGames === 0 ? null : f.diff <= 1 ? { t: "아주 고르게 쳤어요", c: "#15803D", bg: "#E6F7EC" } : f.diff === 2 ? { t: "대체로 고르게 쳤어요", c: "#2B63D9", bg: "#EAF1FF" } : { t: "게임 수 차이가 있어요", c: "#D8503F", bg: "#FFE9E5" };
+    const pct = (v) => (v === null ? "-" : Math.round(v * 100) + "%");
+    return (
+      <section className="px-4 mt-4 space-y-3">
+        <div className="flex items-center gap-2">{back}<p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>오늘의 매칭 공정성</p></div>
+        {f.totalGames === 0 ? (
+          <div className="bc-card p-5 text-center text-sm text-stone-500">오늘 끝난 경기가 아직 없어요.<br /><span className="text-xs text-stone-400">경기가 기록되면 게임 수와 쉬는 횟수를 분석해요.</span></div>
+        ) : (
+          <>
+            <div className="bc-card p-4">
+              <div className="flex items-center justify-between"><p className="text-xs text-stone-400">참석 {players.length}명 · 끝난 경기 {f.totalGames}개</p><span className="text-[11px] font-black px-3 py-1.5 rounded-full" style={{ color: verdict.c, backgroundColor: verdict.bg }}>{verdict.t}</span></div>
+              <div className="grid grid-cols-3 gap-2 mt-3 text-center">
+                <div className="rounded-2xl p-3" style={{ backgroundColor: "#F4F8FF" }}><p className="text-[10px] text-stone-400">최다</p><p className="text-xl font-black" style={{ color: "var(--bc-navy)" }}>{f.max}<span className="text-xs">게임</span></p><p className="text-[10px] text-stone-500 truncate">{f.maxNames.slice(0, 3).join(", ")}{f.maxNames.length > 3 ? ` 외 ${f.maxNames.length - 3}` : ""}</p></div>
+                <div className="rounded-2xl p-3" style={{ backgroundColor: "#F4F8FF" }}><p className="text-[10px] text-stone-400">최소</p><p className="text-xl font-black" style={{ color: "var(--bc-navy)" }}>{f.min}<span className="text-xs">게임</span></p><p className="text-[10px] text-stone-500 truncate">{f.minNames.slice(0, 3).join(", ")}{f.minNames.length > 3 ? ` 외 ${f.minNames.length - 3}` : ""}</p></div>
+                <div className="rounded-2xl p-3" style={{ backgroundColor: "#EAF1FF" }}><p className="text-[10px] text-stone-400">차이</p><p className="text-xl font-black" style={{ color: "var(--bc-blue)" }}>{f.diff}<span className="text-xs">게임</span></p></div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 mt-2 text-center">
+                <div className="rounded-2xl p-3" style={{ backgroundColor: "#F4F8FF" }}><p className="text-[10px] text-stone-400">파트너 중복률</p><p className="text-lg font-black" style={{ color: "var(--bc-navy)" }}>{pct(f.pairRepeat)}</p></div>
+                <div className="rounded-2xl p-3" style={{ backgroundColor: "#F4F8FF" }}><p className="text-[10px] text-stone-400">상대 팀 중복률</p><p className="text-lg font-black" style={{ color: "var(--bc-navy)" }}>{pct(f.oppRepeat)}</p></div>
+              </div>
+            </div>
+            <div className="bc-card p-4">
+              <p className="text-sm font-black mb-3" style={{ color: "var(--bc-navy)" }}>회원별 게임 수</p>
+              <div className="space-y-2.5">
+                {f.rows.map((r) => (
+                  <div key={r.id}>
+                    <div className="flex items-center justify-between"><p className="text-sm font-bold" style={{ color: "var(--bc-navy)" }}>{r.name}</p><p className="text-[11px] text-stone-500">{r.games}경기 · 쉼 {r.rests}회 · 최대 {r.streak}연속</p></div>
+                    <div className="mt-1 h-2.5 rounded-full overflow-hidden" style={{ backgroundColor: "#EEF2FA" }}>
+                      <div style={{ width: `${f.max ? Math.max(r.games ? 6 : 0, (r.games / f.max) * 100) : 0}%`, height: "100%", background: r.games === f.min && f.diff > 0 ? "linear-gradient(90deg,#FFB8AC,#F26B5B)" : "linear-gradient(90deg,#7FA8FF,#2B63D9)" }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-stone-400 mt-3 leading-relaxed">※ 오늘 기록된 경기(점수를 나중에 넣는 경기 포함)를 한 경기로 세요. 쉼 횟수는 경기 순서(라운드)를 기준으로 하고, 중간에 온 사람은 도착 전 라운드도 쉰 걸로 보일 수 있어요. 파트너·상대 중복률은 오늘 같은 사람끼리 다시 만난 비율이에요. 하나로 합친 점수는 일부러 만들지 않았어요.</p>
+            </div>
+          </>
+        )}
+      </section>
+    );
+  }
+  return (
+    <section className="px-4 mt-4">
+      <div className="grid grid-cols-2 gap-3">
+        {cards.map(([k, ico, t, sub, on]) => (
+          <button key={k} onClick={() => on && setView(k)} disabled={!on} className={`bc-card p-4 text-left ${on ? "tap-scale" : ""}`} style={on ? {} : { opacity: 0.55 }}>
+            <p className="text-2xl">{ico}</p>
+            <p className="text-sm font-black mt-2" style={{ color: "var(--bc-navy)" }}>{t}</p>
+            <p className="text-[11px] mt-0.5" style={{ color: on ? "var(--bc-blue)" : "#9AA7C4" }}>{sub}</p>
+          </button>
+        ))}
+        <a href="./members.html" className="bc-card p-4 text-left tap-scale col-span-2 flex items-center gap-3" style={{ textDecoration: "none" }}>
+          <p className="text-2xl">👥</p>
+          <div><p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>멤버</p><p className="text-[11px]" style={{ color: "var(--bc-blue)" }}>회원 명단과 프로필</p></div>
+        </a>
+      </div>
+    </section>
+  );
 }
 
 // ---------- main app ----------
@@ -633,7 +1179,7 @@ function App() {
   const [tab, setTab] = useState(() => {
     try {
       const q = new URLSearchParams(window.location.search).get("tab");
-      if (["attend", "match", "record", "ranking", "players", "results"].includes(q)) return q;
+      if (["attend", "match", "record", "ranking", "players", "results", "lounge"].includes(q)) return q;
     } catch (e) {}
     return "attend";
   });
@@ -3646,7 +4192,7 @@ function App() {
         </div>
         <div className="bm-hero-text">
           <h1 className="bm-title headfont">
-            {tab === "attend" ? <>오늘의<br />참석 체크</> : tab === "results" ? <>경기<br />기록</> : tab === "ranking" ? <>우리 클럽<br />랭킹</> : <>오늘의<br />랜덤 매칭</>}
+            {tab === "lounge" ? <>WCB<br />라운지</> : tab === "attend" ? <>오늘의<br />참석 체크</> : tab === "results" ? <>경기<br />기록</> : tab === "ranking" ? <>우리 클럽<br />랭킹</> : <>오늘의<br />랜덤 매칭</>}
           </h1>
           <p className="bm-sub">함께 즐겁게, 공평하게!</p>
         </div>
@@ -5704,6 +6250,10 @@ function App() {
             );
           })()}
         </section>
+      )}
+
+      {tab === "lounge" && (
+        <LoungePanel roster={roster} players={players} history={matchhistory} myId={myId} rounds={roundInfo().rounds} today={todayStr()} checkinlog={checkinlog} />
       )}
 
       {tab === "results" && (

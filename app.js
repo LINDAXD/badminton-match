@@ -991,7 +991,7 @@ function NavIcon({ k }) {
   if (k === "attend") return (<svg {...p}><circle cx="9" cy="9" r="3.2" fill="currentColor" fillOpacity=".18" /><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" /><circle cx="17" cy="9.8" r="2.4" /><path d="M16 14.2c2.4-.2 4 1.3 4.5 4" /></svg>);
   if (k === "results") return (<svg {...p}><path d="M6 20V13M12 20V6M18 20v-9" strokeWidth="3.2" /></svg>);
   if (k === "ranking") return (<svg {...p}><path d="M8 4h8v4.5a4 4 0 0 1-8 0V4z" fill="currentColor" fillOpacity=".16" /><path d="M8 6H4.5c0 3 1.2 4.5 3.5 4.8M16 6h3.5c0 3-1.2 4.5-3.5 4.8M12 12.5V16M8.5 20h7M10 16h4" /></svg>);
-  return (<svg {...p}><circle cx="9" cy="9" r="3.2" fill="currentColor" fillOpacity=".18" /><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" /><circle cx="17" cy="9.8" r="2.4" /><path d="M16 14.2c2.4-.2 4 1.3 4.5 4" /></svg>);
+  return (<svg {...p}><circle cx="12" cy="13" r="8" fill="currentColor" fillOpacity=".14" /><path d="M10 5.2c0-1.600 1-2.700 2.200-2.700M12.500 5c.2-1.300 1.200-2.100 2.500-2" /><circle cx="9" cy="12.500" r=".9" fill="currentColor" /><circle cx="15" cy="12.500" r=".9" fill="currentColor" /><path d="M10.800 15.200c.8.7 1.600.7 2.400 0" /></svg>);
 }
 function BottomNav({ active }) {
   const items = [
@@ -999,12 +999,12 @@ function BottomNav({ active }) {
     { key: "attend", href: "./match.html?tab=attend", label: "참석자" },
     { key: "results", href: "./match.html?tab=results", label: "기록" },
     { key: "ranking", href: "./match.html?tab=ranking", label: "랭킹" },
-    { key: "members", href: "./members.html", label: "멤버" },
+    { key: "lounge", href: "./match.html?tab=lounge", label: "라운지" },
   ];
   return (
     <nav className="bc-bottomnav">
       {items.map((it) => (
-        <a key={it.key} href={it.href} className={active === it.key ? "active" : ""}>
+        <a key={it.key} href={it.href} className={active === it.key || (it.key === "lounge" && active === "members") ? "active" : ""}>
           <span className="icon-wrap"><NavIcon k={it.key} /></span>
           {it.label}
         </a>
