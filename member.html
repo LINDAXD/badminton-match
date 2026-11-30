@@ -114,6 +114,26 @@ function MatchTab({ data, q }) {
         </div>
       ))}
 
+      {(data.plan || []).length > 0 && (() => {
+        const rounds = [...new Set(data.plan.map((x) => x.round))].sort((x, y) => x - y);
+        return (
+          <div className="bc-card p-4">
+            <p className="text-xs font-bold text-stone-500 mb-2">📋 앞으로의 대진표 ({data.plan.length}경기)</p>
+            <div className="space-y-2">
+              {rounds.map((rn) => (
+                <div key={rn} className="rounded-lg border p-2" style={{ borderColor: "var(--bc-line)" }}>
+                  <p className="text-[11px] font-bold mb-1" style={{ color: "var(--bc-blue)" }}>{rn}라운드</p>
+                  {data.plan.filter((x) => x.round === rn).map((x, i) => {
+                    const hit = q && [...x.teamA, ...x.teamB].some((n) => n.includes(q));
+                    return <p key={i} className="text-xs text-stone-700 py-0.5 rounded" style={hit ? { background: "#FEF08A" } : {}}>{x.teamA.join("+")} <span className="text-stone-400">vs</span> {x.teamB.join("+")}</p>;
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="bc-card p-4">
         <p className="text-xs font-bold text-stone-500 mb-2">⏳ 대기 중 ({(data.waiting || []).length}명)</p>
         <div className="flex flex-wrap gap-1.5">
