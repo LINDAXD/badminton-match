@@ -946,6 +946,11 @@ async function setRsvpFor(item, status, myId, myName) {
           const checkinSnap = await tx.get(REFS.checkin);
           const nextRsvp = { ...((checkinSnap.data() || {}).data || {}), [myId]: "out" };
           tx.set(REFS.checkin, { data: nextRsvp });
+          // 오늘 체크인 기록도 같이 지워요 (안 지우면 취소했는데도 참석자로 남아요)
+          const logSnap = await tx.get(REFS.checkinlog);
+          const items = (logSnap.data() || {}).items || [];
+          const filtered = items.filter((it) => !(it.memberId === myId && it.date === todayStr()));
+          if (filtered.length !== items.length) tx.set(REFS.checkinlog, { items: filtered });
         });
       } catch (e) {}
       appAlert("참석을 취소하셨어요.");

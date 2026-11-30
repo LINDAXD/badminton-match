@@ -1393,6 +1393,31 @@ function App() {
     });
   }, [rsvp, roster, schedule, courtMatches, checkinlog]);
 
+  // 오늘 참석자로 잡힌 사람은 "오늘 체크인 기록"에도 꼭 남겨요 — 일정(RSVP)만 믿으면 일정이 바뀌거나(오늘 일정이 새로 생김 등)
+  // 정원/날짜 때문에 참석자가 갑자기 줄어들 수 있어서, 체크인 기록을 바닥(안 사라지는 기준)으로 삼아요.
+  const persistAttInFlight = useRef(false);
+  useEffect(() => {
+    if (!roster.length || persistAttInFlight.current) return;
+    const t = setTimeout(async () => {
+      const have = new Set((checkinlog || []).filter((c) => c.date === todayStr()).map((c) => c.memberId));
+      const pend = pendingRsvpRef.current || {};
+      const miss = combinedTodayAttendees(schedule, checkinlog, roster).map((a) => a.id).filter((id) => !have.has(id) && !(pend[id] && pend[id].status === "out") && roster.some((r) => r.id === id));
+      if (!miss.length) return;
+      persistAttInFlight.current = true;
+      try {
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(REFS.checkinlog);
+          const items = (snap.data() || {}).items || [];
+          const has2 = new Set(items.filter((it) => it.date === todayStr()).map((it) => it.memberId));
+          const add = miss.filter((id) => !has2.has(id)).map((id) => ({ id: uid(), memberId: id, date: todayStr() }));
+          if (add.length) tx.set(REFS.checkinlog, { items: [...items, ...add] });
+        });
+      } catch (e) {}
+      setTimeout(() => { persistAttInFlight.current = false; }, 3000);
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [schedule, checkinlog, roster]);
+
   function persistRoster(next) {
     setRoster(next);
     ROSTER_REF.set({ members: next }).catch(() => {});
@@ -1777,8 +1802,10 @@ function App() {
     setPlayers((p) => p.filter((x) => x.id !== id));
   }
 
-  function toggleAttend(member) {
+  async function toggleAttend(member) {
     const already = players.some((x) => x.id === member.id);
+    // 이미 참석 체크된 이름을 실수로 한 번 더 눌러서 빠지는 걸 막아요 (누르면 확인부터 물어봐요)
+    if (already && !(await appConfirm(`${member.name} 님 참석을 취소할까요?`))) return;
     setMyRsvp(member.id, already ? "out" : "in");
   }
 
@@ -3278,6 +3305,50 @@ function App() {
     setMatchEndSummary((s) => (s ? { ...s, cockSaved: true } : s));
   }
 
+  // 참석/대진표 탭에서도 바로 점수·승리팀을 넣고 다음 경기를 시작할 수 있게 하는 작은 조작부 (매칭 탭 코트 카드와 같은 함수를 써요)
+  function miniCourtControls(cn) {
+    const cm = courtMatches[cn];
+    const live = cm && !cm.done && cm.date === todayStr() ? cm : null;
+    if (meetingEndedToday) return <p className="text-xs text-stone-400 mt-1">🏁 오늘 모임이 종료됐어요.</p>;
+    if (lockedCourts.includes(cn)) return null;
+    if (!live) {
+      const canPlan = planActive;
+      const can = canPlan || waitingPlayers.length >= 4;
+      return (
+        <button
+          onClick={() => (canPlan ? startPlannedOnCourt(cn) : startRandomMatchAsMember(cn))}
+          disabled={!can || randomBusy === cn}
+          className="mt-2 w-full rounded-lg py-2 text-xs font-bold text-white disabled:opacity-40"
+          style={{ backgroundColor: "#16A34A" }}
+        >
+          {can ? (canPlan ? "▶ 대진표 다음 경기 시작" : "▶ 다음 경기 시작") : `대기 ${waitingPlayers.length}명 (4명 필요)`}
+        </button>
+      );
+    }
+    const hasScore = live.scoreA !== "" && live.scoreB !== "" && live.scoreA != null && live.scoreB != null && live.scoreA !== live.scoreB;
+    const ready = hasScore || live.winnerOverride === "A" || live.winnerOverride === "B";
+    return (
+      <div className="mt-2 space-y-2">
+        <div className="flex items-center justify-center gap-3">
+          <NumberSelect value={live.scoreA === "" ? null : Number(live.scoreA)} onChange={(v) => updateScore(cn, "scoreA", v == null ? "" : String(v))} disabled={false} max={30} placeholder="-" unit="" />
+          <span className="text-stone-400">:</span>
+          <NumberSelect value={live.scoreB === "" ? null : Number(live.scoreB)} onChange={(v) => updateScore(cn, "scoreB", v == null ? "" : String(v))} disabled={false} max={30} placeholder="-" unit="" />
+        </div>
+        <div className="flex gap-2">
+          {["A", "B"].map((sd) => (
+            <button key={sd} onClick={() => setWinnerOverride(cn, sd)} className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold border ${live.winnerOverride === sd ? "text-white border-transparent" : "bg-white text-stone-500 border-stone-200"}`} style={live.winnerOverride === sd ? { backgroundColor: "var(--bc-blue)" } : {}}>
+              🏆 {(sd === "A" ? live.teamA : live.teamB).map((p) => p.name).join("·")} 승
+            </button>
+          ))}
+        </div>
+        <button onClick={() => finishMatch(cn)} disabled={finishingCourt === cn || !ready} className="w-full rounded-lg py-2 text-xs font-bold text-white disabled:opacity-40" style={{ backgroundColor: "var(--bc-navy)" }}>
+          {finishingCourt === cn ? "기록하는 중..." : ready ? "✓ 결과 기록하고 다음 경기" : "점수 또는 승리팀을 골라주세요"}
+        </button>
+        {!ready && <button onClick={() => finishMatch(cn, true)} disabled={finishingCourt === cn} className="w-full rounded-lg py-1.5 text-[11px] font-semibold border border-stone-200 text-stone-500">⏭️ 점수는 나중에 (스킵하고 다음 게임)</button>}
+      </div>
+    );
+  }
+
   async function finishMatch(courtNum, skipScore) {
     const m = courtMatchesRef.current[courtNum];
     if (!m || m.done) return;
@@ -3812,6 +3883,7 @@ function App() {
                         ) : (
                           <p className="text-[11px] mt-1.5 text-stone-400">⏭️ 다음: 인원이 모자라서 아직 못 정해요</p>
                         )}
+                        {miniCourtControls(cn)}
                       </div>
                     );
                   })}
@@ -4326,11 +4398,12 @@ function App() {
                     <b className="mr-1">{cn}코트</b>
                     {lockedCourts.includes(cn) ? <span className="text-stone-400">🔒 잠김</span> : live ? <span>{nm(cm.teamA)} <span className="text-stone-400">vs</span> {nm(cm.teamB)}</span> : <span className="text-stone-400">비어있음</span>}
                     {live && cm.next && <span className="w-full text-[11px] text-stone-400">다음: {nm(cm.next.teamA)} vs {nm(cm.next.teamB)}</span>}
+                    {!lockedCourts.includes(cn) && <div className="w-full">{miniCourtControls(cn)}</div>}
                   </div>
                 );
               })}
             </div>
-            <p className="text-[10px] text-stone-400 mt-2">점수 입력은 "🎲 자동매칭" 탭의 코트 카드에서 해요. 코트가 비면 아래 대진표 순서대로 자동 시작돼요.</p>
+            <p className="text-[10px] text-stone-400 mt-2">여기서 바로 점수·승리팀을 넣을 수 있어요. 코트가 비면 아래 대진표 순서대로 시작돼요.</p>
           </div>
           <div className="bc-card p-4">
             <div className="flex items-center justify-between">
