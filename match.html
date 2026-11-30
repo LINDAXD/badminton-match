@@ -3577,7 +3577,19 @@ function App() {
     const members = roster.map((r) => {
       const st = lifetimeStatsFor(r.id);
       const score = Math.round(seedScore(r));
-      return { name: r.name, level: r.level || "", score, games: st.games, wins: st.wins, losses: st.losses, tier: tierForScore(score, st.games) };
+      let prof = null;
+      try {
+        const ps = profileStatsFor(matchhistory, checkinlog, r.id, todayStr());
+        const cs0 = chickStageFor(ps.xp);
+        prof = {
+          xp: ps.xp, stage: cs0.idx, hasScore: typeof r.skillScore === "number", monthDelta: ps.monthDelta, monthGames: ps.monthGames, days: ps.days,
+          pc: ps.partnerCount, bs: ps.bestStreak, md: ps.missionDone, gAll: ps.gamesAll,
+          badges: BADGE_DEFS.filter((b) => b.ok(ps)).map((b) => b.key),
+          series: ps.series.slice(-30).map((x) => x.after),
+          recent: ps.recent,
+        };
+      } catch (e) { prof = null; }
+      return { name: r.name, level: r.level || "", score, games: st.games, wins: st.wins, losses: st.losses, tier: tierForScore(score, st.games), prof };
     });
     const recent = (matchhistory || []).slice(0, 150).map((h) => ({
       date: h.date || "", time: h.time || "", court: h.court || "",
