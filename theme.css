@@ -90,3 +90,20 @@ body{ overflow-x:hidden; }
 .bm-hero{ overflow:visible; max-width:none; }
 .bm-banner{ max-width:none; margin-left:16px; margin-right:16px; }
 .bm-banner{ position:relative; z-index:2; } .bm-hero::before{ pointer-events:none; }
+
+/* 📱 모바일에서 오른쪽으로 삐져나가 화면이 줄어 보이던 문제 수정 — 가로로 넘치는 장식은 잘라내요 */
+html, body{ overflow-x:hidden; max-width:100%; }
+#root > .min-h-screen{ overflow-x:clip; width:100%; }
+.bm-hero{ overflow:hidden; }
+@media (min-width:700px){ .bm-hero{ overflow:visible; } }
+.bm-hero::before{ right:0; width:min(340px,80vw); }
+.bm-mascot{ right:0; }
+.bm-banner{ box-sizing:border-box; width:auto; }
+.bm-banner .txt{ white-space:normal; min-width:0; flex:1 1 auto; font-size:clamp(14px,4vw,18px); word-break:keep-all; }
+.bm-banner .ico{ width:36px; height:36px; }
+.bm-banner .pill{ padding:8px 11px; font-size:12px; }
+.bm-banner{ gap:8px; padding:14px 12px 14px 14px; }
+.bm-topbar{ flex-wrap:nowrap; min-width:0; }
+.bm-chips{ flex-shrink:1; min-width:0; }
+.bm-hero-text{ padding-right:44%; }
+.bm-title{ font-size:clamp(30px,8.6vw,44px); word-break:keep-all; }
