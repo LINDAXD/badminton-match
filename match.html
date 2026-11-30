@@ -3390,6 +3390,7 @@ function App() {
     return () => unsub();
   }, []);
   const planActive = plan.date === todayStr() && plan.queue.length > 0;
+  const predNext = planActive ? {} : predictedNext; // 대진표가 있으면 그 순서가 실제 다음 경기라서, 따로 계산한 "예상"은 숨겨요
   // 📋 대진표 탭을 열면(진행 중인 대진표가 없을 때) 바로 미리 짜서 쭈르륵 보여줘요
   useEffect(() => {
     if (matchView === "plan" && !planActive && !previewData && players.length >= 4) buildPreview();
@@ -3571,7 +3572,7 @@ function App() {
         scoreA: clean(m.scoreA),
         scoreB: clean(m.scoreB),
         next: m.next ? { teamA: m.next.teamA.map((p) => p.name), teamB: m.next.teamB.map((p) => p.name) } : null,
-        nextPred: !m.next && !m.friendly && predictedNext[cn] ? { teamA: predictedNext[cn].teamA.map((p) => p.name), teamB: predictedNext[cn].teamB.map((p) => p.name) } : null,
+        nextPred: !m.next && !m.friendly && predNext[cn] ? { teamA: predNext[cn].teamA.map((p) => p.name), teamB: predNext[cn].teamB.map((p) => p.name) } : null,
       }))
       .sort((a, b) => String(a.court).localeCompare(String(b.court), "ko", { numeric: true }));
     const members = roster.map((r) => {
@@ -4819,8 +4820,10 @@ function App() {
                         )}
                         {live && live.next ? (
                           <p className="text-xs mt-1.5 rounded-lg px-2 py-1.5" style={{ backgroundColor: "#FEF9C3", color: "#854D0E" }}>⏭️ 다음 준비! {names(live.next.teamA)} vs {names(live.next.teamB)}</p>
-                        ) : live && predictedNext[cn] ? (
-                          <p className="text-xs mt-1.5 rounded-lg px-2 py-1.5" style={{ backgroundColor: "#F1F5F9", color: "#475569" }}>🔮 다음 예상 (바뀔 수 있어요) {names(predictedNext[cn].teamA)} vs {names(predictedNext[cn].teamB)}</p>
+                        ) : live && predNext[cn] ? (
+                          <p className="text-xs mt-1.5 rounded-lg px-2 py-1.5" style={{ backgroundColor: "#F1F5F9", color: "#475569" }}>🔮 다음 예상 (바뀔 수 있어요) {names(predNext[cn].teamA)} vs {names(predNext[cn].teamB)}</p>
+                        ) : planActive ? (
+                          <p className="text-[11px] mt-1.5 text-stone-400">⏭️ 다음은 📋 대진표 순서대로 진행돼요</p>
                         ) : (
                           <p className="text-[11px] mt-1.5 text-stone-400">⏭️ 다음: 인원이 모자라서 아직 못 정해요</p>
                         )}
@@ -5903,15 +5906,15 @@ function App() {
             });
             nums.forEach((cn) => {
               const c = courtMatches[cn];
-              const nx = c.next || predictedNext[cn];
+              const nx = c.next || predNext[cn];
               if (nx) [...nx.teamA, ...nx.teamB].forEach((p) => { where[p.id] = (where[p.id] ? where[p.id] + " → " : "") + `${cn}코트 다음`; });
             });
             const nowCourtOf = {};
             nums.forEach((cn) => { [...courtMatches[cn].teamA, ...courtMatches[cn].teamB].forEach((p) => { nowCourtOf[p.id] = cn; }); });
             const nextCourtOf = {};
-            nums.forEach((cn) => { const nx0 = courtMatches[cn].next || predictedNext[cn]; if (nx0) [...nx0.teamA, ...nx0.teamB].forEach((p) => { nextCourtOf[p.id] = cn; }); });
+            nums.forEach((cn) => { const nx0 = courtMatches[cn].next || predNext[cn]; if (nx0) [...nx0.teamA, ...nx0.teamB].forEach((p) => { nextCourtOf[p.id] = cn; }); });
             const candidatesFor = (edit) => {
-              const nx0 = courtMatches[edit.court].next || predictedNext[edit.court];
+              const nx0 = courtMatches[edit.court].next || predNext[edit.court];
               const old = nx0 ? (edit.side === "A" ? nx0.teamA : nx0.teamB)[edit.idx] : null;
               return players.filter((p) => {
                 if (leftEarly[p.id] || excluded.includes(p.id) || restWish[p.id]) return false;
@@ -5922,7 +5925,7 @@ function App() {
                 return true;
               }).sort((a, b) => (waitRankOf[a.id] || 9999) - (waitRankOf[b.id] || 9999) || a.name.localeCompare(b.name, "ko"));
             };
-            const anyPred = nums.some((cn) => !courtMatches[cn].next && predictedNext[cn]);
+            const anyPred = nums.some((cn) => !courtMatches[cn].next && predNext[cn]);
             const NameBtn = ({ cn, side, idx, p }) => {
               const sel = nextEdit && nextEdit.court === cn && nextEdit.side === side && nextEdit.idx === idx;
               return (
@@ -5949,7 +5952,7 @@ function App() {
                 {nums.map((cn) => {
                   const c = courtMatches[cn];
                   const reserved = !!c.next;
-                  const nx = c.next || predictedNext[cn];
+                  const nx = c.next || predNext[cn];
                   return (
                     <div key={cn} className="bc-card overflow-hidden">
                       <div className="px-4 py-2 flex items-center justify-between" style={{ backgroundColor: "var(--bc-navy)" }}>

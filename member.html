@@ -105,6 +105,9 @@ function MatchTab({ data, q }) {
             {c.scoreA !== "" && c.scoreB !== "" && c.scoreA != null && c.scoreB != null && (
               <p className="text-center text-lg font-bold mt-2 scorefont">{c.scoreA} : {c.scoreB}</p>
             )}
+            {!nx(c) && (data.plan || []).length > 0 && c.court !== "친선" && (
+              <div className="mt-3 rounded-xl px-3 py-2 border text-xs text-stone-700" style={{ borderColor: "var(--bc-line)", backgroundColor: "#F1F5F9" }}>⏭️ 다음 경기는 아래 <b>앞으로의 대진표</b> 순서대로 진행돼요</div>
+            )}
             {nx(c) && (
               <div className="mt-3 rounded-xl px-3 py-2 border text-xs text-stone-700" style={{ borderColor: "var(--bc-line)", backgroundColor: c.next ? "#FEF9C3" : "#F1F5F9" }}>
                 <span className="font-bold" style={{ color: "var(--bc-navy)" }}>{c.next ? "⏭️ 다음 경기 " : "🔮 다음 경기(예상) "}</span>
