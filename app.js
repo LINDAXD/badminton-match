@@ -1,4 +1,4 @@
-// app.js — Birdie 공통 React 컴포넌트 & 훅
+// app.js — WCB 공통 React 컴포넌트 & 훅
 // 이 파일은 <script type="text/babel" src="./app.js"></script> 로 각 페이지에서 공유됩니다.
 const { useState, useEffect } = React;
 
@@ -1018,7 +1018,7 @@ function TopHeader({ title, subtitle }) {
   return (
     <header className="px-5 pt-6 pb-3 max-w-2xl mx-auto">
       <div className="min-w-0">
-        <a href="./match.html?tab=attend" className="headfont text-xs tracking-wide" style={{ color: "var(--bc-blue)" }}>🏸 BIRDIE</a>
+        <a href="./match.html?tab=attend" className="headfont text-xs tracking-wide" style={{ color: "var(--bc-blue)" }}>🏸 WCB</a>
         {title && <h1 className="headfont text-[26px] text-stone-900 mt-1.5 leading-tight">{title}</h1>}
         {subtitle && <p className="text-sm text-stone-400 mt-1">{subtitle}</p>}
       </div>

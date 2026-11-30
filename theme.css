@@ -37,8 +37,8 @@ body{ background:#fff; color:#0E1E4A; font-family:'Pretendard','Apple SD Gothic 
 .bm-chip button, .bm-chip{ border-radius:999px !important; }
 .bm-title{ font-size:clamp(34px,9.6vw,46px); line-height:1.13; font-weight:900; color:var(--bc-navy); letter-spacing:-.045em; margin-top:18px; }
 .bm-sub{ margin-top:10px; font-size:15px; color:var(--bc-sub); font-weight:600; }
-.bm-mascot{ position:absolute; right:-6px; top:46px; width:min(46vw,210px); z-index:1; }
-.bm-hero-text{ position:relative; z-index:2; padding-right:34%; min-height:150px; }
+.bm-mascot{ position:absolute; right:-4px; top:44px; width:min(52vw,236px); z-index:1; }
+.bm-hero-text{ position:relative; z-index:2; padding-right:40%; min-height:170px; }
 
 /* 요약 배너 */
 .bm-banner{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 16px 0; max-width:calc(42rem - 32px); padding:14px 14px 14px 18px; border-radius:26px; color:#fff; background:linear-gradient(135deg,#3F7BF2 0%,#2457CF 100%); box-shadow:0 12px 26px rgba(43,99,217,.30); }
