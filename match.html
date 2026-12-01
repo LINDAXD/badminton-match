@@ -1504,6 +1504,7 @@ function App() {
   const strHash = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
   const [statsAdjust, setStatsAdjust] = useState({});
   const [checkinlog, setCheckinlog] = useState([]);
+  const [attDataReady, setAttDataReady] = useState({ schedule: false, checkin: false }); // 일정·체크인 데이터가 둘 다 도착하기 전에는 참석자를 계산하지 않아요
   const [matchMode, setMatchMode] = useState("balance"); // "balance" | "skill"
   const [excluded, setExcluded] = useState([]);
   const [benched, setBenched] = useState([]); // 방금 게임에 못 들어가고 밀린 사람들 — 다음 매칭에서 반드시 우선 배정
@@ -1600,7 +1601,8 @@ function App() {
     const unsub7 = REFS.checkinlog.onSnapshot((snap) => {
       const data = snap.data();
       setCheckinlog(data && data.items ? data.items : []);
-    }, () => {});
+      setAttDataReady((r) => (r.checkin ? r : { ...r, checkin: true }));
+    }, () => { setAttDataReady((r) => ({ ...r, checkin: true })); });
 
     const unsub8 = REFS.matchmode.onSnapshot((snap) => {
       const data = snap.data();
@@ -1627,7 +1629,8 @@ function App() {
     const unsub10 = REFS.schedule.onSnapshot((snap) => {
       const data = snap.data();
       setSchedule(data && data.items ? data.items : []);
-    }, () => {});
+      setAttDataReady((r) => (r.schedule ? r : { ...r, schedule: true }));
+    }, () => { setAttDataReady((r) => ({ ...r, schedule: true })); });
 
     return () => {
       unsub1();
@@ -2245,8 +2248,11 @@ function App() {
   // 예전엔 누르는 순간 화면은 바뀌는데, 곧바로 아직 안 바뀐 일정/체크인 데이터로 다시 계산되면서 원래대로 되돌아가서
   // 꾹 누르거나 여러 번 눌러야 했어요.
   const pendingRsvpRef = useRef({});
+  const [attLog, setAttLog] = useState([]); // 참석 변동 기록(최근 20건) — 줄어들 때 원인을 확인하려고 남겨요
+  const attLogPush = (rows) => setAttLog((l) => [...rows, ...l].slice(0, 20));
   useEffect(() => {
     if (!roster.length) return;
+    if (!attDataReady.schedule || !attDataReady.checkin) return; // 아직 일정/체크인 데이터가 다 안 왔으면 기다려요 (그 사이에 계산하면 명단이 잠깐 4~5명으로 줄어요)
     setPlayers((prev) => {
       const baseAttendees = combinedTodayAttendees(schedule, checkinlog, roster);
       const pend = pendingRsvpRef.current;
@@ -2280,15 +2286,26 @@ function App() {
       // 실제로 뭔가 달라졌을 때만 새 배열을 반환해서 불필요한 리렌더를 줄여요
       const sameLength = next.length === prev.length;
       const sameIds = sameLength && next.every((p) => prev.some((pp) => pp.id === p.id));
+      if (!sameIds && prev.length > 0) {
+        const hhmm = new Date().toTimeString().slice(0, 5);
+        const rows = [];
+        const evs = getEffectiveAttendanceEvents(schedule);
+        prev.forEach((p) => { if (!next.some((n) => n.id === p.id)) {
+          const rs = evs.map((e) => (e.rsvp || []).find((r) => r.id === p.id)).find(Boolean);
+          rows.push({ t: hhmm, name: p.name, kind: "out", why: rs ? (rs.status === "in" ? "정원 밖으로 밀림" : "일정에서 " + (rs.status === "out" ? "불참" : "미정") + "으로 바뀜") : "일정·체크인 기록에서 빠짐" });
+        } });
+        next.forEach((n) => { if (!prev.some((p) => p.id === n.id)) rows.push({ t: hhmm, name: n.name, kind: "in", why: "참석으로 들어옴" }); });
+        if (rows.length) setTimeout(() => attLogPush(rows), 0);
+      }
       return sameIds ? prev : next;
     });
-  }, [rsvp, roster, schedule, courtMatches, checkinlog]);
+  }, [rsvp, roster, schedule, courtMatches, checkinlog, attDataReady]);
 
   // 오늘 참석자로 잡힌 사람은 "오늘 체크인 기록"에도 꼭 남겨요 — 일정(RSVP)만 믿으면 일정이 바뀌거나(오늘 일정이 새로 생김 등)
   // 정원/날짜 때문에 참석자가 갑자기 줄어들 수 있어서, 체크인 기록을 바닥(안 사라지는 기준)으로 삼아요.
   const persistAttInFlight = useRef(false);
   useEffect(() => {
-    if (!roster.length || persistAttInFlight.current) return;
+    if (!roster.length || persistAttInFlight.current || !attDataReady.schedule || !attDataReady.checkin) return;
     const t = setTimeout(async () => {
       const have = new Set((checkinlog || []).filter((c) => c.date === todayStr()).map((c) => c.memberId));
       const pend = pendingRsvpRef.current || {};
@@ -2307,7 +2324,7 @@ function App() {
       setTimeout(() => { persistAttInFlight.current = false; }, 3000);
     }, 2500);
     return () => clearTimeout(t);
-  }, [schedule, checkinlog, roster]);
+  }, [schedule, checkinlog, roster, attDataReady]);
 
   function persistRoster(next) {
     setRoster(next);
@@ -2820,9 +2837,10 @@ function App() {
   }
 
   // 결과 없이 여러 라운드를 한꺼번에 시뮬레이션해요 — 판수 균등(적게 친 사람 먼저), 파트너/상대 중복 최소화, 팀 실력 밸런스를 그대로 써요.
-  function buildPreview() {
+  function buildPreview() { setPreviewData(simulateRounds()); }
+  function simulateRounds() {
     const base = players.filter((p) => !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id));
-    if (base.length < 4) { setPreviewData([]); return; }
+    if (base.length < 4) return [];
     // 오늘 이미 친 판수 + 지금 연속으로 몇 판째 뛰는 중인지(streak)를 반영해요 — 결과가 쌓일수록 쉬던 사람이 먼저 들어가고, 3연속은 안 나와요
     const ri0 = roundInfo();
     let sim = base.map((p) => ({ ...p, gamesPlayed: p.gamesPlayed || 0, streak: streakCls(ri0, p.id) }));
@@ -2850,7 +2868,7 @@ function App() {
       h = nh;
       sim = sim.map((p) => (playedIds.has(p.id) ? { ...p, gamesPlayed: p.gamesPlayed + 1, streak: (p.streak || 0) + 1 } : { ...p, streak: 0 }));
     }
-    setPreviewData(rounds);
+    return rounds;
   }
   // 미리보기를 열어둔 상태에서 경기 결과가 하나 기록되면(승패/점수 → 판수·파트너 기록·실력 점수 갱신), 남은 라운드를 새 기준으로 자동으로 다시 짜요.
   useEffect(() => {
@@ -3396,7 +3414,7 @@ function App() {
     if (matchView === "plan" && !planActive && !previewData && players.length >= 4) buildPreview();
   }, [matchView, planActive, players.length]);
 
-  async function startPlannedOnCourt(courtNum) {
+  async function startPlannedOnCourt(courtNum, onlyQid) {
     try {
       const res = await db.runTransaction(async (tx) => {
         const cSnap = await tx.get(REFS.courtmatches);
@@ -3414,7 +3432,7 @@ function App() {
         let queue = [...planData.queue];
         // 참석을 취소한 사람이 들어있는 경기는 대진표에서 빼요
         queue = queue.filter((q) => [...q.teamA, ...q.teamB].every((p) => presentIds.has(p.id)));
-        const idx = queue.findIndex((q) => [...q.teamA, ...q.teamB].every((p) => !busy.has(p.id)));
+        const idx = queue.findIndex((q) => (!onlyQid || q.id === onlyQid) && [...q.teamA, ...q.teamB].every((p) => !busy.has(p.id)));
         if (idx < 0) {
           tx.set(PLAN_REF, { ...planData, queue });
           return { ok: false, reason: "blocked" };
@@ -3430,6 +3448,66 @@ function App() {
     } catch (e) {
       return false;
     }
+  }
+
+  // 대진표 경기 하나를 "코트 없이" 바로 결과 기록 (먼저 끝났거나 순서와 다르게 쳤을 때)
+  const [planScore, setPlanScore] = useState({}); // 경기id -> { a, b }
+  const [planScoreOpen, setPlanScoreOpen] = useState(null);
+  async function recordPlannedResult(qid, winnerPick) {
+    const q = plan.queue.find((x) => x.id === qid);
+    if (!q) return;
+    const v = planScore[qid] || {};
+    const hasScores = v.a !== undefined && v.b !== undefined && v.a !== "" && v.b !== "" && !isNaN(Number(v.a)) && !isNaN(Number(v.b)) && Number(v.a) !== Number(v.b);
+    if (!hasScores && !winnerPick) { appAlert("점수를 입력하거나(동점은 안 돼요) 이긴 팀을 골라주세요."); return; }
+    const aWin = hasScores ? Number(v.a) > Number(v.b) : winnerPick === "A";
+    const nm = (t) => t.map((p) => p.name).join("+");
+    if (!(await appConfirm(`${nm(q.teamA)} vs ${nm(q.teamB)}\n${hasScores ? `${v.a} : ${v.b}` : (aWin ? "A팀 승리" : "B팀 승리")} 로 기록할까요?`))) return;
+    let claimed = false;
+    try {
+      claimed = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(PLAN_REF);
+        const d = snap.data() || {};
+        const queue = d.queue || [];
+        if (!queue.some((x) => x.id === qid)) return false;
+        tx.set(PLAN_REF, { ...d, queue: queue.filter((x) => x.id !== qid) });
+        return true;
+      });
+    } catch (e) { appAlert("저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러주세요."); return; }
+    if (!claimed) return;
+    const m = { id: uid(), court: "-", teamA: q.teamA, teamB: q.teamB, scoreA: hasScores ? String(v.a) : "", scoreB: hasScores ? String(v.b) : "", done: true, date: todayStr(), startedAt: Date.now() };
+    finishedMatchIdsRef.current.add(m.id);
+    setPlayers((ps) => ps.map((p) => {
+      const inA = m.teamA.some((x) => x.id === p.id), inB = m.teamB.some((x) => x.id === p.id);
+      if (!inA && !inB) return p;
+      const won = (inA && aWin) || (inB && !aWin);
+      return { ...p, gamesPlayed: p.gamesPlayed + 1, wins: p.wins + (won ? 1 : 0), losses: p.losses + (won ? 0 : 1) };
+    }));
+    applySkillRatingUpdate(m, aWin).then((deltas) => {
+      logMatchResult({
+        matchId: m.id, round: matchSeq, startedAt: m.startedAt, court: m.court, time: new Date().toTimeString().slice(0, 5),
+        teamA: m.teamA.map((p) => ({ id: p.id, name: p.name })), teamB: m.teamB.map((p) => ({ id: p.id, name: p.name })),
+        scoreA: m.scoreA, scoreB: m.scoreB, winner: aWin ? "A" : "B", pendingScore: null, skillDeltas: deltas || null,
+      });
+    });
+    setHistory((hArr) => [{ ...m, round: matchSeq }, ...hArr]);
+    setPlanScoreOpen(null);
+  }
+  async function startPlannedNow(qid) {
+    const free = emptyCourtNums.filter((n) => !lockedCourts.includes(n));
+    if (!free.length) { appAlert("비어 있는 코트가 없어요. 코트가 비면 눌러주세요."); return; }
+    const ok = await startPlannedOnCourt(free[0], qid);
+    if (!ok) appAlert("이 경기의 선수 중 아직 다른 코트에서 뛰는 사람이 있어요.");
+  }
+  // 진행 중인 대진표를 지금 상태(참석자·판수) 기준으로 남은 라운드만 다시 짜요
+  async function rebuildPlan() {
+    if (!adminOn) { tryAdminUnlock(); return; }
+    if (!(await appConfirm("남은 대진표를 지금 상태로 다시 짤까요?\n(이미 시작했거나 기록된 경기는 그대로예요)"))) return;
+    const rounds = simulateRounds();
+    if (!rounds.length) { appAlert("참석자가 4명 이상이어야 짤 수 있어요."); return; }
+    const baseRound = plan.queue.length ? Math.min(...plan.queue.map((q) => q.round)) : 1;
+    const queue = [];
+    rounds.forEach((r, i) => r.matches.forEach((mm) => queue.push({ id: uid(), round: baseRound + i, teamA: mm.teamA.map((p) => ({ id: p.id, name: p.name })), teamB: mm.teamB.map((p) => ({ id: p.id, name: p.name })) })));
+    try { await PLAN_REF.set({ date: todayStr(), queue }); } catch (e) { appAlert("다시 짜지 못했어요. 다시 시도해주세요."); }
   }
 
   async function applyPreviewAsPlan() {
@@ -3456,6 +3534,7 @@ function App() {
         tx.set(REFS.courtmatches, { data: cleaned });
         tx.set(PLAN_REF, { date: todayStr(), queue });
       });
+      setPreviewData(null);
       appAlert(replaceCurrent ? `대진표 ${queue.length}경기를 등록했어요. 1라운드부터 바로 시작해요.` : `대진표 ${queue.length}경기를 등록했어요. 지금 경기가 끝나는 코트부터 이 순서대로 시작해요.`);
     } catch (e) {
       appAlert("대진표 등록에 실패했어요. 다시 시도해주세요.");
@@ -4843,6 +4922,12 @@ function App() {
               <p className="text-sm font-bold text-stone-800">✅ 오늘 참석 체크 <span className="text-xs font-normal text-stone-400">({players.length}명)</span></p>
               <button onClick={() => setAttendOpen((v) => !v)} className="text-xs text-stone-400 underline underline-offset-2">{attendOpen ? "접기" : "펼치기"}</button>
             </div>
+            {attLog.length > 0 && (
+              <details className="mt-2 rounded-xl px-3 py-2" style={{ backgroundColor: "#F4F8FF" }}>
+                <summary className="text-[11px] font-bold cursor-pointer" style={{ color: "var(--bc-blue)" }}>📜 참석 변동 기록 {attLog.length}건 (왜 줄었는지 확인용)</summary>
+                <div className="mt-1.5 space-y-1">{attLog.map((r, i) => (<p key={i} className="text-[11px]" style={{ color: r.kind === "out" ? "#C2410C" : "#15803D" }}>{r.t} · <b>{r.name}</b> {r.kind === "out" ? "빠짐" : "들어옴"} — {r.why}</p>))}</div>
+              </details>
+            )}
             {adminOn && (() => {
               // ✅참석을 눌렀는데 오늘 명단에 안 들어간 사람 찾기 (정원 초과로 대기 / 다른 날짜 일정에 참석 / 일정 이름이 다름)
               const inToday = new Set(players.map((p) => p.id));
@@ -5360,10 +5445,10 @@ function App() {
               <select value={previewRounds} onChange={(e) => setPreviewRounds(Number(e.target.value))} className="text-xs border border-stone-200 rounded-lg px-2 py-2 bg-white">
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((n) => (<option key={n} value={n}>{n}라운드</option>))}
               </select>
-              <button onClick={buildPreview} className="flex-1 rounded-lg py-2 text-sm font-bold text-white tap-scale" style={{ backgroundColor: "var(--bc-blue)" }}>
-                {previewData ? "🔄 다시 짜기" : "📋 미리 짜보기"}
+              <button onClick={planActive ? rebuildPlan : buildPreview} className="flex-1 rounded-lg py-2 text-sm font-bold text-white tap-scale" style={{ backgroundColor: "var(--bc-blue)" }}>
+                {planActive ? "🔄 남은 대진표 다시 짜기" : previewData ? "🔄 다시 짜기" : "📋 미리 짜보기"}
               </button>
-              {previewData && (
+              {previewData && !planActive && (
                 <button onClick={() => setPreviewData(null)} className="text-xs text-stone-400 underline underline-offset-2">닫기</button>
               )}
             </div>
@@ -5397,6 +5482,23 @@ function App() {
                                     {side === "A" && <span className="text-stone-400">vs</span>}
                                   </React.Fragment>
                                 ))}
+                                <button onClick={() => setPlanScoreOpen(planScoreOpen === q.id ? null : q.id)} className="ml-auto text-[11px] font-bold px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--bc-line)", color: "var(--bc-blue)" }}>{planScoreOpen === q.id ? "닫기" : "결과 입력"}</button>
+                                {planScoreOpen === q.id && (
+                                  <div className="w-full mt-1 rounded-lg p-2" style={{ backgroundColor: "#F4F8FF" }}>
+                                    <div className="flex items-center gap-1.5 justify-center">
+                                      <input type="number" inputMode="numeric" placeholder="A팀" value={(planScore[q.id] || {}).a ?? ""} onChange={(e) => setPlanScore({ ...planScore, [q.id]: { ...(planScore[q.id] || {}), a: e.target.value } })} className="w-16 rounded-lg border border-stone-200 px-2 py-1.5 text-center text-sm" />
+                                      <span className="text-stone-300">:</span>
+                                      <input type="number" inputMode="numeric" placeholder="B팀" value={(planScore[q.id] || {}).b ?? ""} onChange={(e) => setPlanScore({ ...planScore, [q.id]: { ...(planScore[q.id] || {}), b: e.target.value } })} className="w-16 rounded-lg border border-stone-200 px-2 py-1.5 text-center text-sm" />
+                                      <button onClick={() => recordPlannedResult(q.id)} className="rounded-lg px-3 py-1.5 text-xs font-bold text-white" style={{ backgroundColor: "var(--bc-blue)" }}>점수 저장</button>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 justify-center mt-1.5">
+                                      <button onClick={() => recordPlannedResult(q.id, "A")} className="rounded-lg px-2.5 py-1 text-[11px] border bg-white" style={{ borderColor: "var(--bc-line)", color: "#475569" }}>점수 없이 A팀 승</button>
+                                      <button onClick={() => recordPlannedResult(q.id, "B")} className="rounded-lg px-2.5 py-1 text-[11px] border bg-white" style={{ borderColor: "var(--bc-line)", color: "#475569" }}>점수 없이 B팀 승</button>
+                                      <button onClick={() => startPlannedNow(q.id)} className="rounded-lg px-2.5 py-1 text-[11px] font-bold border bg-white" style={{ borderColor: "#16A34A", color: "#15803D" }}>▶ 지금 빈 코트에서 시작</button>
+                                    </div>
+                                    <p className="text-[10px] text-stone-400 mt-1 text-center">먼저 끝났거나 순서와 다르게 친 경기는 여기서 바로 기록해요. (A팀=앞 두 명)</p>
+                                  </div>
+                                )}
                               </div>
                             ))}
                             {adminOn && pvEdit && pvEdit.kind === "plan" && pvEdit.round === rn && (
@@ -5429,7 +5531,7 @@ function App() {
                 </div>
               </div>
             )}
-            {previewData && (
+            {previewData && !planActive && (
               <div className="mt-3 space-y-2">
                 {previewData.length === 0 && <p className="text-xs text-stone-400">참석자가 4명 이상이어야 짤 수 있어요.</p>}
                 {previewData.length > 0 && (
