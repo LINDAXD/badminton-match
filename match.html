@@ -615,11 +615,24 @@ function eventRef() {
   return (base || window.db.collection("badminton")).doc("event");
 }
 function eventSplitTeams(players, skillOf) {
-  const arr = players.map((p) => ({ id: p.id, name: p.name, k: skillOf(p.id) + Math.random() * 0.001 })).sort((a, b) => b.k - a.k);
-  const pat = ["R", "B", "B", "R"];
-  const R = [], B = [];
-  arr.forEach((p, i) => { (pat[i % 4] === "R" ? R : B).push({ id: p.id, name: p.name }); });
-  return { R, B };
+  // 실력 비슷한 4명씩 묶고, 묶음 안에서 2:2로 무작위로 갈라요. 전체 실력 차이가 작은 것만 골라서 균형은 유지, 팀은 매번 섞여요
+  const arr = players.map((p) => ({ id: p.id, name: p.name, k: skillOf(p.id) })).sort((a, b) => b.k - a.k);
+  const shuf = (x) => { for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
+  let best = null;
+  for (let t = 0; t < 300; t++) {
+    const R = [], B = [];
+    let sr = 0, sb = 0;
+    for (let i = 0; i < arr.length; i += 4) {
+      const g = shuf(arr.slice(i, i + 4));
+      const half = Math.floor(g.length / 2);
+      const toR = g.length % 2 ? (R.length <= B.length ? half + 1 : half) : half;
+      g.forEach((p, idx) => { if (idx < toR) { R.push({ id: p.id, name: p.name }); sr += p.k; } else { B.push({ id: p.id, name: p.name }); sb += p.k; } });
+    }
+    const gap = Math.abs(sr - sb);
+    if (!best || gap < best.gap - 0.0001 || (gap <= best.gap + 40 && Math.random() < 0.3)) { if (!best || gap <= best.gap + 40) best = { R, B, gap }; }
+    if (best && best.gap <= 40 && t > 20) break;
+  }
+  return { R: best.R, B: best.B };
 }
 function eventCombos(list, n) {
   const out = [];
@@ -848,6 +861,7 @@ function EventPanel({ players, skillOf, adminOn, today, back }) {
 
 function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog, adminOn, skillOf }) {
   const [view, setView] = useState("home");
+  const [hallMonth, setHallMonth] = useState("");
   const [busy, setBusy] = useState(false);
   const [who, setWho] = useState(() => (myId && roster.some((r) => r.id === myId) ? myId : ""));
   const sorted = React.useMemo(() => [...roster].sort((a, b) => (a.name || "").localeCompare(b.name || "")), [roster]);
@@ -908,7 +922,13 @@ function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog
     );
   }
   if (view === "hall") {
-    const hf = hallOfFame(history, checkinlog, roster, today);
+    const thisMo = (today || "").slice(0, 7);
+    const moSet = new Set([thisMo]);
+    (history || []).forEach((h) => { const m = (h.date || "").slice(0, 7); if (/^\d{4}-\d{2}$/.test(m) && m <= thisMo) moSet.add(m); });
+    const moList = [...moSet].sort();
+    const selMo = moList.includes(hallMonth) ? hallMonth : thisMo;
+    const mi = moList.indexOf(selMo);
+    const hf = hallOfFame(history, checkinlog, roster, selMo + "-15");
     const rowsDef = [
       ["🏸", "경기왕", hf.games, (v) => `${v}경기`],
       ["📅", "개근왕", hf.days, (v) => `${v}일 참석`],
@@ -918,14 +938,19 @@ function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog
     ];
     return (
       <section className="px-4 mt-4 space-y-3">
-        <div className="flex items-center gap-2">{back}<p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>{(today || "").slice(5, 7)}월 명예의 전당</p></div>
-        {hf.count === 0 ? (<div className="bc-card p-4"><p className="text-xs text-stone-400">이번 달 기록된 경기가 아직 없어요.</p></div>) : rowsDef.map(([ic, title, h, fmt]) => (
+        <div className="flex items-center gap-2">{back}<p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>명예의 전당</p></div>
+        <div className="bc-card p-3 flex items-center justify-between">
+          <button disabled={mi <= 0} onClick={() => setHallMonth(moList[mi - 1])} className="px-3 py-1.5 rounded-full border border-stone-200 text-sm font-bold disabled:opacity-30">◀</button>
+          <p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>{selMo.slice(0, 4)}년 {Number(selMo.slice(5, 7))}월{selMo === thisMo ? " (이번 달)" : ""}</p>
+          <button disabled={mi >= moList.length - 1} onClick={() => setHallMonth(moList[mi + 1])} className="px-3 py-1.5 rounded-full border border-stone-200 text-sm font-bold disabled:opacity-30">▶</button>
+        </div>
+        {hf.count === 0 ? (<div className="bc-card p-4"><p className="text-xs text-stone-400">이 달에 기록된 경기가 없어요.</p></div>) : rowsDef.map(([ic, title, h, fmt]) => (
           <div key={title} className="bc-card p-4">
             <p className="text-[11px] font-bold text-stone-400">{ic} {title}</p>
             {h ? (<><p className="text-lg font-black mt-1" style={{ color: "var(--bc-navy)" }}>{h.who.map((w) => w.name).join(", ")}</p><p className="text-xs" style={{ color: "var(--bc-blue)" }}>{fmt(h.v)}{h.who.length > 1 ? " (공동)" : ""}</p></>) : (<p className="text-xs text-stone-400 mt-1">아직 기준을 채운 사람이 없어요.</p>)}
           </div>
         ))}
-        <p className="text-[10px] text-stone-400">이번 달 기록된 경기만 계산해요. 친선(점수 제외) 경기는 빼요.</p>
+        <p className="text-[10px] text-stone-400">선택한 달에 기록된 경기만 계산해요. 친선(점수 제외) 경기는 빼요.</p>
       </section>
     );
   }
@@ -1519,6 +1544,8 @@ function App() {
   const [players, setPlayers] = useState([]);
   const [matchView, setMatchView] = useState("auto"); // auto | friendly
   const [attendOpen, setAttendOpen] = useState(true);
+  const [stPick, setStPick] = useState("");
+  const [stFull, setStFull] = useState({});
   const [attendQ, setAttendQ] = useState("");
   const [nextEdit, setNextEdit] = useState(null); // { court, side: "A"|"B", idx }
   const [nextBusy, setNextBusy] = useState(false);
@@ -2373,7 +2400,7 @@ function App() {
         const evs = getEffectiveAttendanceEvents(schedule);
         prev.forEach((p) => { if (!next.some((n) => n.id === p.id)) {
           const rs = evs.map((e) => (e.rsvp || []).find((r) => r.id === p.id)).find(Boolean);
-          rows.push({ t: hhmm, name: p.name, kind: "out", why: rs ? (rs.status === "in" ? "정원 밖으로 밀림" : "일정에서 " + (rs.status === "out" ? "불참" : "미정") + "으로 바뀜") : "일정·체크인 기록에서 빠짐" });
+          rows.push({ t: hhmm, name: p.name, kind: "out", why: rs ? (rs.status === "in" ? "정원 밖으로 밀림" : "일정에서 " + (rs.status === "out" ? "참석 취소" : "미정") + "으로 바뀜") : "일정·체크인 기록에서 빠짐" });
         } });
         next.forEach((n) => { if (!prev.some((p) => p.id === n.id)) rows.push({ t: hhmm, name: n.name, kind: "in", why: "참석으로 들어옴" }); });
         if (rows.length) setTimeout(() => attLogPush(rows), 0);
@@ -2716,13 +2743,29 @@ function App() {
     REFS.leftearly.set({ data: next }).catch(() => {});
   }
 
+  // 운동 현황 3상태: 참여 중(매칭 대상) / 휴식 중(잠깐 제외, 다시 참여 중으로 바꾸면 자동 복귀) / 운동 종료(오늘 매칭에서 제외)
+  function setWorkoutStatus(p, to) {
+    const cur = leftEarly[p.id] ? "done" : restWish[p.id] ? "rest" : "play";
+    if (cur === to) return;
+    if (leftEarly[p.id]) { const n = { ...leftEarly }; delete n[p.id]; setLeftEarly(n); REFS.leftearly.set({ data: n }).catch(() => {}); }
+    if (restWish[p.id]) { const n = { ...restWish }; delete n[p.id]; setRestWish(n); RESTWISH_REF.set({ data: n }).catch(() => {}); }
+    if (to === "rest") {
+      const n = { ...restWish, [p.id]: true }; setRestWish(n); RESTWISH_REF.set({ data: n }).catch(() => {});
+      pullFromLiveMatchIfPlaying(p.id, p.name);
+    } else if (to === "done") {
+      const n = { ...leftEarly, [p.id]: true }; setLeftEarly(n); REFS.leftearly.set({ data: n }).catch(() => {});
+      setShowVoteQr({ reason: "left", name: p.name });
+      pullFromLiveMatchIfPlaying(p.id, p.name);
+    }
+  }
+
   function clearRestWish() {
     setRestWish({});
     RESTWISH_REF.set({ data: {} }).catch(() => {});
   }
 
   async function resetCheckins() {
-    if (!(await appConfirm("모든 체크인 기록을 초기화할까요? (참석/불참 전부 지워지고, 참석자 명단도 비워져요)"))) return;
+    if (!(await appConfirm("모든 체크인 기록을 초기화할까요? (참석 기록 전부 지워지고, 참석자 명단도 비워져요)"))) return;
     setRsvp({});
     CHECKIN_REF.set({ data: {} }).catch(() => {});
     setPlayers([]);
@@ -4956,43 +4999,70 @@ function App() {
 
       {tab === "attend" && (
         <section className="px-5 mt-5 space-y-4">
-          {/* 지금 코트 / 다음 코트 미리보기 — 다음 사람이 준비하도록 */}
+          {/* 오늘 운동 현황 — 참여 중 / 휴식 중 / 운동 종료 (다음 경기·예정 경기는 매칭 탭에서만 보여요) */}
           {(() => {
-            const nums = new Set(Array.from({ length: numCourts }, (_, i) => String(i + 1)));
-            Object.entries(courtMatches).forEach(([cn, cm]) => { if (cm && !cm.done && cm.date === todayStr() && !cm.friendly && !isNaN(Number(cn))) nums.add(String(cn)); });
-            const list = [...nums].sort((a, b) => Number(a) - Number(b));
-            const names = (ts) => ts.map((p) => p.name).join(" · ");
-            const idleNext = waitingPlayers.slice(0, 4).map((p) => p.name).join(" · ");
+            const stOf = (p) => (leftEarly[p.id] ? "done" : restWish[p.id] ? "rest" : "play");
+            const groups = { play: [], rest: [], done: [] };
+            players.forEach((p) => groups[stOf(p)].push(p));
+            const cfg = [
+              ["play", "참여 중", "경기 매칭에 들어가요", "var(--bc-blue)", "var(--bc-blue-soft)"],
+              ["rest", "휴식 중", "잠깐 쉬는 중이에요. 참여 중으로 바꾸면 바로 매칭에 돌아와요", "var(--bc-orange)", "var(--bc-orange-soft)"],
+              ["done", "운동 종료", "오늘 운동을 마치고 갔어요. 실수로 눌렀다면 참여 중으로 되돌릴 수 있어요", "#6B7280", "#F1F3F6"],
+            ];
+            const picked = players.find((p) => p.id === stPick);
             return (
-              <div className="bc-card p-4">
-                <p className="text-sm font-bold text-stone-800 mb-2">🏟️ 지금 코트 · 다음 경기</p>
-                <div className="space-y-2">
-                  {list.map((cn) => {
-                    const cm = courtMatches[cn];
-                    const live = cm && !cm.done && cm.date === todayStr() ? cm : null;
-                    return (
-                      <div key={cn} className="rounded-xl border p-3" style={{ borderColor: "var(--bc-line)" }}>
-                        <p className="text-xs font-bold text-stone-500 mb-1">{cn}코트</p>
-                        {live ? (
-                          <p className="text-sm text-stone-800">🟢 <b>{names(live.teamA)}</b> <span className="text-stone-400">vs</span> <b>{names(live.teamB)}</b></p>
-                        ) : (
-                          <p className="text-sm text-stone-400">비어있음</p>
-                        )}
-                        {live && live.next ? (
-                          <p className="text-xs mt-1.5 rounded-lg px-2 py-1.5" style={{ backgroundColor: "#FEF9C3", color: "#854D0E" }}>⏭️ 다음 준비! {names(live.next.teamA)} vs {names(live.next.teamB)}</p>
-                        ) : live && predNext[cn] ? (
-                          <p className="text-xs mt-1.5 rounded-lg px-2 py-1.5" style={{ backgroundColor: "#F1F5F9", color: "#475569" }}>🔮 다음 예상 (바뀔 수 있어요) {names(predNext[cn].teamA)} vs {names(predNext[cn].teamB)}</p>
-                        ) : planActive ? (
-                          <p className="text-[11px] mt-1.5 text-stone-400">⏭️ 다음은 📋 대진표 순서대로 진행돼요</p>
-                        ) : (
-                          <p className="text-[11px] mt-1.5 text-stone-400">⏭️ 다음: 인원이 모자라서 아직 못 정해요</p>
-                        )}
-                        {miniCourtControls(cn)}
-                      </div>
-                    );
-                  })}
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-2">
+                  {cfg.map(([k, label, , color, soft]) => (
+                    <div key={k} className="rounded-2xl p-3 text-center" style={{ backgroundColor: soft }}>
+                      <p className="text-[13px] font-bold" style={{ color }}>{label}</p>
+                      <p className="headfont text-[28px] leading-tight" style={{ color }}>{groups[k].length}<span className="text-sm font-normal">명</span></p>
+                    </div>
+                  ))}
                 </div>
-                {idleNext && <p className="text-xs mt-3 text-stone-500">⏳ 대기 순서 앞쪽: <b>{idleNext}</b></p>}
+                {picked && (
+                  <div className="bc-card p-3 sticky top-2 z-10" style={{ border: "2px solid var(--bc-blue)" }}>
+                    <p className="text-sm font-bold text-stone-800 mb-2">{picked.name}님 상태 바꾸기</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {cfg.map(([k, label, , color, soft]) => {
+                        const on = stOf(picked) === k;
+                        return (
+                          <button key={k} onClick={() => { setWorkoutStatus(picked, k); setStPick(""); }} className="rounded-xl py-2.5 text-[13px] font-bold border" style={on ? { backgroundColor: color, color: "#fff", borderColor: color } : { backgroundColor: soft, color, borderColor: soft }}>{label}</button>
+                        );
+                      })}
+                    </div>
+                    <button onClick={() => setStPick("")} className="block mx-auto mt-2 text-[12px] text-stone-400 underline underline-offset-2">닫기</button>
+                  </div>
+                )}
+                {cfg.map(([k, label, desc, color, soft]) => {
+                  const list = groups[k];
+                  const full = !!stFull[k];
+                  const shown = full ? list : list.slice(0, 12);
+                  return (
+                    <div key={k} className="bc-card p-4">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[15px] font-bold" style={{ color }}>{label} <span className="text-[13px] font-normal text-stone-400">{list.length}명</span></p>
+                      </div>
+                      <p className="text-[12px] text-stone-400 mt-0.5 mb-2">{desc}</p>
+                      {list.length === 0 ? (
+                        <p className="text-[13px] text-stone-300 py-2">아무도 없어요</p>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2">
+                          {shown.map((p) => (
+                            <button key={p.id} onClick={() => setStPick(stPick === p.id ? "" : p.id)} className="rounded-xl px-3 py-2.5 text-left flex items-center justify-between" style={{ backgroundColor: soft, outline: stPick === p.id ? "2px solid " + color : "none" }}>
+                              <span className="text-[14px] font-bold truncate" style={{ color: "var(--bc-navy)" }}>{p.name}</span>
+                              {k === "play" && playingNowIds.has(p.id) && <span className="text-[11px] font-semibold ml-1 shrink-0" style={{ color }}>경기 중</span>}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {list.length > 12 && (
+                        <button onClick={() => setStFull({ ...stFull, [k]: !full })} className="block mx-auto mt-3 text-[13px] font-semibold" style={{ color }}>{full ? "접기" : `전체 보기 (${list.length}명)`}</button>
+                      )}
+                    </div>
+                  );
+                })}
+                <p className="text-[12px] text-stone-400 px-1">이름을 누르면 상태를 바꿀 수 있어요. 상태를 바꿔도 이미 끝난 경기 기록은 그대로예요.</p>
               </div>
             );
           })()}
@@ -5076,64 +5146,6 @@ function App() {
                 <p className="text-[11px] text-stone-400 mt-2">누르면 참석, 다시 누르면 취소예요. 🟢 대기 · 🔵 경기 중</p>
               </>
             )}
-          </div>
-
-          <div className="bc-card p-4">
-            <p className="text-xs font-semibold text-stone-500 mb-1">다음 경기는 쉴래요</p>
-            <p className="text-xs text-stone-400 mb-2">본인 이름은 언제든 누를 수 있고, 관리자는 다른 사람 대신 눌러줄 수도 있어요. 누르면 다음 경기 시작할 때 대기 명단에서 빠져요. 아래 목록은 관리자를 포함해 모두에게 실시간으로 보여요.</p>
-            {Object.keys(restWish).length > 0 && (
-              <p className="text-xs font-semibold mb-2" style={{ color: "var(--bc-blue)" }}>
-                ✋ 쉬고 싶어하는 사람: {players.filter((p) => restWish[p.id]).map((p) => p.name).join(", ") || "-"}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {players.map((p) => {
-                const wantsRest = !!restWish[p.id];
-                const canToggle = true; // 공용 태블릿이라 "본인 확인"이 의미 없어서, 매칭에 들어가 있어도 누구나 눌러줄 수 있게 해요
-                return (
-                  <button
-                    key={p.id}
-                    disabled={!canToggle}
-                    onClick={() => toggleRestWish(p.id)}
-                    className={`px-3 py-1.5 rounded-full text-xs border transition ${
-                      wantsRest ? "" : "bg-stone-50 text-stone-500 border-stone-200"
-                    } ${!canToggle ? "opacity-40 cursor-not-allowed" : ""}`}
-                    style={wantsRest ? { backgroundColor: "#F1F5F9", color: "#7C8494", borderColor: "#F1F5F9" } : {}}
-                  >
-                    {wantsRest && "⚪ "}{p.name} {wantsRest ? "· 쉼" : ""}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="bc-card p-4">
-            <p className="text-xs font-semibold text-stone-500 mb-1">🚪 오늘 먼저 갈게요</p>
-            <p className="text-xs text-stone-400 mb-2">체크하면 매칭 대상에서 빠지고, "먼저 감" 표시가 떠요. 본인은 언제든, 관리자는 대신 눌러줄 수 있어요.</p>
-            {Object.keys(leftEarly).length > 0 && (
-              <p className="text-xs font-semibold mb-2" style={{ color: "#DC2626" }}>
-                🚪 먼저 간 사람: {players.filter((p) => leftEarly[p.id]).map((p) => p.name).join(", ") || "-"}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {players.map((p) => {
-                const left = !!leftEarly[p.id];
-                const canToggle = true; // 공용 태블릿이라 "본인 확인"이 의미 없어서, 매칭에 들어가 있어도 누구나 눌러줄 수 있게 해요
-                return (
-                  <button
-                    key={p.id}
-                    disabled={!canToggle}
-                    onClick={() => toggleLeftEarly(p)}
-                    className={`px-3 py-1.5 rounded-full text-xs border transition ${
-                      left ? "" : "bg-stone-50 text-stone-500 border-stone-200"
-                    } ${!canToggle ? "opacity-40 cursor-not-allowed" : ""}`}
-                    style={left ? { backgroundColor: "#FEE2E2", color: "#DC2626", borderColor: "#FEE2E2" } : {}}
-                  >
-                    {left && "🚪 "}{p.name} {left ? "· 먼저 감" : ""}
-                  </button>
-                );
-              })}
-            </div>
           </div>
         </section>
       )}
