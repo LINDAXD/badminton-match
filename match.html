@@ -429,9 +429,9 @@ function profileStatsFor(history, checkinlog, id, today) {
     return { date: h.date, mate: (my.find((p) => p.id !== id) || {}).name || "-", opp: opp.map((p) => p.name).join("·"), score: (h.scoreA !== "" && h.scoreA != null && h.scoreB !== "" && h.scoreB != null) ? (inA ? `${h.scoreA}:${h.scoreB}` : `${h.scoreB}:${h.scoreA}`) : "", res: !side ? null : ((inA && side === "A") || (!inA && side === "B")) ? "W" : "L", delta: d };
   });
   const gamesAll = mine.length;
-  let missionDone = 0;
-  [...days].forEach((dt) => { missionDone += missionsFor(history, id, dt).filter((m) => m.done).length; });
-  const xp = gamesAll * XP_PER_GAME + days.size * XP_PER_DAY + missionDone * XP_PER_MISSION;
+  let missionDone = 0, missionXp = 0;
+  [...days].forEach((dt) => { missionsFor(history, id, dt).forEach((m) => { if (m.done) { missionDone++; missionXp += m.xp; } }); });
+  const xp = gamesAll * XP_PER_GAME + days.size * XP_PER_DAY + missionXp;
   // 파트너 수·연승 (배지용)
   const partners = new Set(); let streak = 0, bestStreak = 0;
   asc.forEach((h) => {
@@ -442,7 +442,7 @@ function profileStatsFor(history, checkinlog, id, today) {
     const won = (inA && sd === "A") || (!inA && sd === "B");
     streak = won ? streak + 1 : 0; if (streak > bestStreak) bestStreak = streak;
   });
-  return { missionDone, partnerCount: partners.size, bestStreak, gamesAll, games: wins + losses, wins, losses, rate: wins + losses ? wins / (wins + losses) : null, series, monthDelta, monthGames, recent, days: days.size, xp };
+  return { missionDone, missionXp, partnerCount: partners.size, bestStreak, gamesAll, games: wins + losses, wins, losses, rate: wins + losses ? wins / (wins + losses) : null, series, monthDelta, monthGames, recent, days: days.size, xp };
 }
 function ChickImg({ n, size, locked }) {
   const [bad, setBad] = useState(false);
@@ -469,35 +469,69 @@ function MmrChart({ series }) {
 
 // 오늘의 미션: 기록(history)에서 바로 계산해요. 따로 저장하는 데이터가 없어서 어긋날 일이 없어요.
 function missionsFor(history, id, date) {
-  const all = (history || []).filter((h) => !h.friendly && ((h.teamA || []).some((p) => p.id === id) || (h.teamB || []).some((p) => p.id === id)));
-  const day = all.filter((h) => h.date === date);
-  const before = all.filter((h) => (h.date || "") < date);
-  const oldMates = new Set();
-  before.forEach((h) => { const inA = (h.teamA || []).some((p) => p.id === id); ((inA ? h.teamA : h.teamB) || []).forEach((p) => { if (p.id !== id) oldMates.add(p.id); }); });
-  const todayMates = new Set(), met = new Set();
+  const isMine = (h) => (h.teamA || []).some((p) => p.id === id) || (h.teamB || []).some((p) => p.id === id);
+  const all = (history || []).filter((h) => !h.friendly);
+  const mine = all.filter(isMine);
+  const day = mine.filter((h) => h.date === date);
+  const before = mine.filter((h) => (h.date || "") < date);
+  const sideOf = (h) => ((h.teamA || []).some((p) => p.id === id) ? "A" : "B");
+  const oldMates = new Set(), oldOpps = new Set();
+  before.forEach((h) => {
+    const sd = sideOf(h);
+    ((sd === "A" ? h.teamA : h.teamB) || []).forEach((p) => { if (p.id !== id) oldMates.add(p.id); });
+    ((sd === "A" ? h.teamB : h.teamA) || []).forEach((p) => oldOpps.add(p.id));
+  });
+  // 각 사람의 오늘 이전 경기 수 (새 멤버 챙기기 미션용)
+  const gamesBefore = {};
+  all.filter((h) => (h.date || "") < date).forEach((h) => [...(h.teamA || []), ...(h.teamB || [])].forEach((p) => { gamesBefore[p.id] = (gamesBefore[p.id] || 0) + 1; }));
+  const todayMates = new Set(), todayOpps = new Set(), met = new Set();
+  let close = 0;
   day.forEach((h) => {
-    const inA = (h.teamA || []).some((p) => p.id === id);
-    ((inA ? h.teamA : h.teamB) || []).forEach((p) => { if (p.id !== id) todayMates.add(p.id); });
+    const sd = sideOf(h);
+    ((sd === "A" ? h.teamA : h.teamB) || []).forEach((p) => { if (p.id !== id) todayMates.add(p.id); });
+    ((sd === "A" ? h.teamB : h.teamA) || []).forEach((p) => todayOpps.add(p.id));
     [...(h.teamA || []), ...(h.teamB || [])].forEach((p) => { if (p.id !== id) met.add(p.id); });
+    const a = Number(h.scoreA), b = Number(h.scoreB);
+    if (h.scoreA !== "" && h.scoreB !== "" && h.scoreA != null && h.scoreB != null && !isNaN(a) && !isNaN(b) && Math.abs(a - b) <= 2) close++;
   });
   const newMates = [...todayMates].filter((x) => !oldMates.has(x)).length;
+  const newOpps = [...todayOpps].filter((x) => !oldOpps.has(x)).length;
+  const newbies = [...todayMates].filter((x) => (gamesBefore[x] || 0) < 10).length;
+  const M = (key, icon, title, prog, goal, xp) => ({ key, icon, title, prog: Math.min(prog, goal), goal, done: prog >= goal, xp });
   return [
-    { key: "g3", icon: "🏸", title: "오늘 3경기 하기", prog: Math.min(day.length, 3), goal: 3, done: day.length >= 3 },
-    { key: "new", icon: "🤝", title: "처음 만나는 파트너와 한 팀 되기", prog: Math.min(newMates, 1), goal: 1, done: newMates >= 1 },
-    { key: "met", icon: "👋", title: "서로 다른 5명과 같은 코트에서 만나기", prog: Math.min(met.size, 5), goal: 5, done: met.size >= 5 },
+    M("g3", "🏸", "오늘 3경기 하기", day.length, 3, 10),
+    M("g5", "🔥", "오늘 5경기 하기", day.length, 5, 20),
+    M("new", "🤝", "처음 만나는 파트너와 한 팀 되기", newMates, 1, 10),
+    M("p3", "👯", "서로 다른 파트너 3명과 한 팀 되기", todayMates.size, 3, 10),
+    M("newb", "🐣", "새 멤버 챙기기 (경기 10번 미만인 사람과 한 팀)", newbies, 1, 20),
+    M("opp", "⚔️", "처음 만나는 상대와 대결하기", newOpps, 1, 10),
+    M("met", "👋", "서로 다른 5명과 같은 코트에서 만나기", met.size, 5, 10),
+    M("met8", "🌈", "서로 다른 8명과 같은 코트에서 만나기", met.size, 8, 20),
+    M("close", "😮", "접전(2점 차 이내) 경기 치르기", close, 1, 10),
+    M("new2", "🎈", "처음 만나는 파트너 2명과 한 팀 되기", newMates, 2, 20),
   ];
 }
 const BADGE_DEFS = [
   { key: "first", icon: "🐣", name: "첫 경기", desc: "첫 경기를 했어요", ok: (s) => s.gamesAll >= 1 },
   { key: "g10", icon: "🏸", name: "10경기", desc: "경기 10번 달성", ok: (s) => s.gamesAll >= 10 },
   { key: "g50", icon: "💪", name: "50경기", desc: "경기 50번 달성", ok: (s) => s.gamesAll >= 50 },
+  { key: "g100", icon: "🏋️", name: "100경기", desc: "경기 100번 달성", ok: (s) => s.gamesAll >= 100 },
   { key: "d5", icon: "📅", name: "개근 도전", desc: "5일 참석", ok: (s) => s.days >= 5 },
+  { key: "d10", icon: "📆", name: "열정 멤버", desc: "10일 참석", ok: (s) => s.days >= 10 },
   { key: "d20", icon: "🗓️", name: "WCB 단골", desc: "20일 참석", ok: (s) => s.days >= 20 },
+  { key: "d50", icon: "👑", name: "WCB 터줏대감", desc: "50일 참석", ok: (s) => s.days >= 50 },
   { key: "p5", icon: "🤝", name: "친구 만들기", desc: "파트너 5명과 한 팀", ok: (s) => s.partnerCount >= 5 },
   { key: "p10", icon: "🌈", name: "마당발", desc: "파트너 10명과 한 팀", ok: (s) => s.partnerCount >= 10 },
+  { key: "p20", icon: "🌍", name: "인싸 중의 인싸", desc: "파트너 20명과 한 팀", ok: (s) => s.partnerCount >= 20 },
   { key: "w10", icon: "🏅", name: "10승", desc: "10승 달성", ok: (s) => s.wins >= 10 },
+  { key: "w30", icon: "🥈", name: "30승", desc: "30승 달성", ok: (s) => s.wins >= 30 },
+  { key: "w50", icon: "🥇", name: "50승", desc: "50승 달성", ok: (s) => s.wins >= 50 },
   { key: "s3", icon: "🔥", name: "3연승", desc: "3연승을 했어요", ok: (s) => s.bestStreak >= 3 },
+  { key: "s5", icon: "⚡", name: "5연승", desc: "5연승을 했어요", ok: (s) => s.bestStreak >= 5 },
   { key: "m5", icon: "🎯", name: "미션 5개", desc: "미션 5개 달성", ok: (s) => s.missionDone >= 5 },
+  { key: "m20", icon: "🎖️", name: "미션 20개", desc: "미션 20개 달성", ok: (s) => s.missionDone >= 20 },
+  { key: "m50", icon: "🏆", name: "미션 마스터", desc: "미션 50개 달성", ok: (s) => s.missionDone >= 50 },
+  { key: "r60", icon: "📈", name: "승률 60%", desc: "20경기 이상, 승률 60%", ok: (s) => s.games >= 20 && s.rate !== null && s.rate >= 0.6 },
 ];
 // 명예의 전당(이번 달): 기록에서 계산. 기준 미달이면 비워둬요.
 function hallOfFame(history, checkinlog, roster, today) {
@@ -859,11 +893,11 @@ function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog
         <div className="flex items-center gap-2">{back}{memberPicker}</div>
         <div className="bc-card p-4">
           <p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>오늘의 미션 · {ms.filter((m) => m.done).length}/{ms.length}</p>
-          <p className="text-[11px] text-stone-400 mt-0.5">달성하면 미션마다 {XP_PER_MISSION} XP! (이기고 지는 건 상관없어요)</p>
+          <p className="text-[11px] text-stone-400 mt-0.5">달성하면 미션마다 10~20 XP! (이기고 지는 건 상관없어요)</p>
           <div className="space-y-2.5 mt-3">
             {ms.map((m) => (
               <div key={m.key} className="rounded-2xl p-3" style={{ backgroundColor: m.done ? "#EAF1FF" : "#F8FAFF" }}>
-                <div className="flex items-center gap-2"><span style={{ fontSize: 22 }}>{m.icon}</span><p className="text-sm font-bold flex-1" style={{ color: "var(--bc-navy)" }}>{m.title}</p><span className="text-xs font-black" style={{ color: m.done ? "var(--bc-blue)" : "#9AA7C4" }}>{m.done ? "완료 ✓" : `${m.prog}/${m.goal}`}</span></div>
+                <div className="flex items-center gap-2"><span style={{ fontSize: 22 }}>{m.icon}</span><p className="text-sm font-bold flex-1" style={{ color: "var(--bc-navy)" }}>{m.title}</p><span className="text-[10px] font-bold shrink-0" style={{ color: "#F59E0B" }}>+{m.xp}XP</span><span className="text-xs font-black shrink-0" style={{ color: m.done ? "var(--bc-blue)" : "#9AA7C4" }}>{m.done ? "완료 ✓" : `${m.prog}/${m.goal}`}</span></div>
                 <div className="mt-2 h-2 rounded-full overflow-hidden" style={{ backgroundColor: "#E3EAF8" }}><div style={{ width: `${(m.prog / m.goal) * 100}%`, height: "100%", background: m.done ? "#2B63D9" : "#8FB0F2" }} /></div>
               </div>
             ))}
@@ -977,8 +1011,8 @@ function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog
           </div>
           <div className="bc-card p-4">
             <p className="text-sm font-black mb-2" style={{ color: "var(--bc-navy)" }}>경험치는 이렇게 쌓여요</p>
-            <p className="text-xs text-stone-600 leading-relaxed">· 경기를 한 번 하면 <b>{XP_PER_GAME} XP</b> (이기든 지든 똑같아요)<br />· 모임에 참석한 날마다 <b>{XP_PER_DAY} XP</b><br />· 미션을 달성할 때마다 <b>{XP_PER_MISSION} XP</b></p>
-            <p className="text-[11px] text-stone-400 mt-2">지금까지: 경기 {st.gamesAll}×{XP_PER_GAME} + 참석 {st.days}일×{XP_PER_DAY} + 미션 {st.missionDone}개×{XP_PER_MISSION} = {st.xp} XP</p>
+            <p className="text-xs text-stone-600 leading-relaxed">· 경기를 한 번 하면 <b>{XP_PER_GAME} XP</b> (이기든 지든 똑같아요)<br />· 모임에 참석한 날마다 <b>{XP_PER_DAY} XP</b><br />· 미션을 달성할 때마다 <b>10~20 XP</b></p>
+            <p className="text-[11px] text-stone-400 mt-2">지금까지: 경기 {st.gamesAll}×{XP_PER_GAME} + 참석 {st.days}일×{XP_PER_DAY} + 미션 {st.missionDone}개({st.missionXp} XP) = {st.xp} XP</p>
           </div>
           <div className="bc-card p-4">
             <p className="text-sm font-black mb-3" style={{ color: "var(--bc-navy)" }}>배지 {BADGE_DEFS.filter((b) => b.ok(st)).length}/{BADGE_DEFS.length}</p>
