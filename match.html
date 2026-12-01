@@ -593,11 +593,11 @@ function eventCombos(list, n) {
   rec(0, []);
   return out;
 }
-function eventNextGame(ev) {
+function eventNextGame(ev, ignoreBusy) {
   if (!ev || !ev.teams) return null;
   const games = ev.games || [];
   const busy = new Set();
-  games.forEach((g) => { if (g.sr === null || g.sr === undefined) [...g.r, ...g.b].forEach((p) => busy.add(p.id)); });
+  if (!ignoreBusy) games.forEach((g) => { if (g.sr === null || g.sr === undefined) [...g.r, ...g.b].forEach((p) => busy.add(p.id)); });
   const cnt = {}, pair = {}, opp = {};
   const pk = (x, y) => (x < y ? x + "|" + y : y + "|" + x);
   games.forEach((g) => {
@@ -658,6 +658,7 @@ function EventPanel({ players, skillOf, adminOn, today, back }) {
   async function addGame() {
     if (!adminOn) return;
     setBusy(true);
+    let made = false;
     try {
       await window.db.runTransaction(async (tx) => {
         const snap = await tx.get(eventRef());
@@ -666,9 +667,48 @@ function EventPanel({ players, skillOf, adminOn, today, back }) {
         const g = eventNextGame(cur);
         if (!g) return;
         tx.set(eventRef(), { ...cur, games: [...(cur.games || []), { id: uid2(), r: g.r, b: g.b, sr: null, sb: null }] });
+        made = true;
+      });
+      if (!made) window.alert("지금 경기를 만들 수 있는 사람이 없어요.\n모든 선수가 아직 점수가 입력되지 않은 경기에 들어가 있어요.\n점수를 저장하거나, 아래 '한 번에 여러 경기 만들기'를 써보세요.");
+    } catch (e) { window.alert("경기를 만들지 못했어요. 다시 눌러주세요."); }
+    setBusy(false);
+  }
+  // 한 번에 여러 경기 미리 만들기 — 점수 입력 여부와 상관없이 경기 수가 고르게 나오도록 순서대로 짜요
+  const [bulkN, setBulkN] = useState(10);
+  async function addBulk() {
+    if (!adminOn) return;
+    setBusy(true);
+    let made = 0;
+    try {
+      await window.db.runTransaction(async (tx) => {
+        const snap = await tx.get(eventRef());
+        const cur = snap.data();
+        if (!cur || !cur.teams) return;
+        let work = { ...cur, games: [...(cur.games || [])] };
+        for (let i = 0; i < bulkN; i++) {
+          const g = eventNextGame(work, true);
+          if (!g) break;
+          work.games.push({ id: uid2(), r: g.r, b: g.b, sr: null, sb: null });
+          made++;
+        }
+        if (made) tx.set(eventRef(), work);
       });
     } catch (e) { window.alert("경기를 만들지 못했어요. 다시 눌러주세요."); }
     setBusy(false);
+  }
+  const [editId, setEditId] = useState(null);
+  async function clearScore(gid) {
+    if (!adminOn) return;
+    if (!window.confirm("이 경기의 점수를 지우고 '점수 미입력' 상태로 되돌릴까요?")) return;
+    try {
+      await window.db.runTransaction(async (tx) => {
+        const snap = await tx.get(eventRef());
+        const cur = snap.data();
+        if (!cur || !cur.games) return;
+        tx.set(eventRef(), { ...cur, games: cur.games.map((g) => (g.id === gid ? { ...g, sr: null, sb: null } : g)) });
+      });
+      setEditId(null);
+    } catch (e) { window.alert("저장하지 못했어요. 다시 눌러주세요."); }
   }
   async function saveScore(gid) {
     if (!adminOn) return;
@@ -682,6 +722,7 @@ function EventPanel({ players, skillOf, adminOn, today, back }) {
         if (!cur || !cur.games) return;
         tx.set(eventRef(), { ...cur, games: cur.games.map((g) => (g.id === gid ? { ...g, sr: a, sb: b } : g)) });
       });
+      setEditId(null);
     } catch (e) { window.alert("저장하지 못했어요. 다시 눌러주세요."); }
   }
   async function delGame(gid) {
@@ -739,22 +780,28 @@ function EventPanel({ players, skillOf, adminOn, today, back }) {
         <button onClick={reteam} className="rounded-full px-4 py-3 text-xs font-bold border border-stone-200 bg-white text-stone-500">팀 다시</button>
         <button onClick={endEvent} className="rounded-full px-4 py-3 text-xs font-bold border border-stone-200 bg-white text-stone-500">끝내기</button>
       </div>)}
+      {adminOn && (<div className="bc-card p-3 flex items-center gap-2">
+        <p className="text-xs font-bold shrink-0" style={{ color: "var(--bc-navy)" }}>📋 한 번에</p>
+        <select value={bulkN} onChange={(e) => setBulkN(Number(e.target.value))} className="rounded-full border border-stone-200 bg-white px-3 py-2 text-sm font-bold">{[5, 10, 15, 20, 30].map((n) => (<option key={n} value={n}>{n}경기</option>))}</select>
+        <button disabled={busy} onClick={addBulk} className="flex-1 rounded-full py-2.5 text-sm font-black text-white" style={{ background: "#16A34A" }}>미리 만들기</button>
+      </div>)}
       <div className="space-y-2">
         {[...games].reverse().map((g, i) => {
           const n = games.length - i; const done = g.sr !== null && g.sr !== undefined;
           return (
             <div key={g.id} className="bc-card p-3">
-              <div className="flex items-center justify-between"><p className="text-[11px] font-bold text-stone-400">{n}경기 {done ? "· 종료" : "· 진행 중"}</p>{adminOn && <button onClick={() => delGame(g.id)} className="text-[11px] text-stone-300">삭제</button>}</div>
+              <div className="flex items-center justify-between"><p className="text-[11px] font-bold text-stone-400">{n}경기 {done ? "· 종료" : "· 점수 미입력"}</p>{adminOn && <button onClick={() => delGame(g.id)} className="text-[11px] text-stone-300">삭제</button>}</div>
               <div className="flex items-center gap-2 mt-1">
                 <p className="flex-1 text-xs font-black text-right" style={{ color: RED }}>{nm(g.r)}</p>
                 <p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>{done ? `${g.sr} : ${g.sb}` : "vs"}</p>
                 <p className="flex-1 text-xs font-black" style={{ color: BLUE }}>{nm(g.b)}</p>
               </div>
-              {!done && adminOn && (<div className="flex items-center gap-2 mt-2 justify-center">
+              {done && adminOn && editId !== g.id && (<div className="flex justify-center gap-3 mt-1.5"><button onClick={() => { setSc({ ...sc, [g.id]: { r: String(g.sr), b: String(g.sb) } }); setEditId(g.id); }} className="text-[11px] font-bold" style={{ color: "#2B63D9" }}>점수 수정</button><button onClick={() => clearScore(g.id)} className="text-[11px] text-stone-400">점수 지우기</button></div>)}
+              {(!done || editId === g.id) && adminOn && (<div className="flex items-center gap-2 mt-2 justify-center">
                 <input inputMode="numeric" type="number" placeholder="홍" value={(sc[g.id] || {}).r ?? ""} onChange={(e) => setSc({ ...sc, [g.id]: { ...(sc[g.id] || {}), r: e.target.value } })} className="w-16 rounded-xl border border-stone-200 px-2 py-1.5 text-center text-sm" />
                 <span className="text-stone-300">:</span>
                 <input inputMode="numeric" type="number" placeholder="청" value={(sc[g.id] || {}).b ?? ""} onChange={(e) => setSc({ ...sc, [g.id]: { ...(sc[g.id] || {}), b: e.target.value } })} className="w-16 rounded-xl border border-stone-200 px-2 py-1.5 text-center text-sm" />
-                <button onClick={() => saveScore(g.id)} className="rounded-full px-4 py-1.5 text-xs font-black text-white" style={{ background: "#2B63D9" }}>점수 저장</button>
+                <button onClick={() => saveScore(g.id)} className="rounded-full px-4 py-1.5 text-xs font-black text-white" style={{ background: "#2B63D9" }}>{done ? "수정 저장" : "점수 저장"}</button>{done && <button onClick={() => setEditId(null)} className="text-[11px] text-stone-400">취소</button>}
               </div>)}
             </div>
           );
