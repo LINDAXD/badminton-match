@@ -2356,6 +2356,10 @@ function App() {
   // 예전엔 누르는 순간 화면은 바뀌는데, 곧바로 아직 안 바뀐 일정/체크인 데이터로 다시 계산되면서 원래대로 되돌아가서
   // 꾹 누르거나 여러 번 눌러야 했어요.
   const pendingRsvpRef = useRef({});
+  // 오늘 한 번이라도 참석자였던 사람 / 이유 없이(취소 흔적 없이) 사라져서 그대로 지켜준 사람
+  const attSeenRef = useRef({ day: "", ids: new Set() });
+  const stickyRef = useRef(new Set());
+  const stickyLogged = useRef(new Set());
   const [attLog, setAttLog] = useState([]); // 참석 변동 기록(최근 20건) — 줄어들 때 원인을 확인하려고 남겨요
   const attLogPush = (rows) => setAttLog((l) => [...rows, ...l].slice(0, 20));
   useEffect(() => {
@@ -2377,8 +2381,27 @@ function App() {
           if (m) todayAttendees = [...todayAttendees, { id: m.id, name: m.name }];
         }
       });
+      const dayKey = todayStr();
+      if (attSeenRef.current.day !== dayKey) { attSeenRef.current = { day: dayKey, ids: new Set() }; stickyRef.current = new Set(); stickyLogged.current = new Set(); }
+      todayAttendees.forEach((a) => attSeenRef.current.ids.add(a.id));
       const attendeeIds = new Set(todayAttendees.map((a) => a.id));
       const keptGuests = prev.filter((p) => String(p.id).startsWith("guest_"));
+      // 🛡️ 취소한 흔적(참석 취소 표시)이 없는데 기록에서 사라진 사람은 빼지 않고 그대로 둬요 (회원 명단/일정 데이터가 잠깐 흔들려도 참석자는 안 줄어요)
+      const evsNow = getEffectiveAttendanceEvents(schedule);
+      const explicitOut = (id) => {
+        if (rsvp && rsvp[id] === "out") return true;
+        if (pend[id] && pend[id].status === "out") return true;
+        return evsNow.some((e) => (e.rsvp || []).some((r) => r.id === id && r.status !== "in"));
+      };
+      const sticky = prev.filter((p) => !String(p.id).startsWith("guest_") && !attendeeIds.has(p.id) && attSeenRef.current.ids.has(p.id) && !explicitOut(p.id));
+      sticky.forEach((p) => { stickyRef.current.add(p.id); attendeeIds.add(p.id); });
+      stickyRef.current.forEach((id) => { if (attendeeIds.has(id) && baseIds.has(id)) stickyRef.current.delete(id); });
+      const newSticky = sticky.filter((p) => !stickyLogged.current.has(p.id));
+      if (newSticky.length) {
+        newSticky.forEach((p) => stickyLogged.current.add(p.id));
+        const hh = new Date().toTimeString().slice(0, 5);
+        setTimeout(() => attLogPush(newSticky.map((p) => ({ t: hh, name: p.name, kind: "keep", why: "기록이 사라졌지만 취소한 적이 없어서 그대로 뒀어요 (명단 " + (roster.some((r) => r.id === p.id) ? "O" : "X") + ")" }))), 0);
+      }
       const attendingMembers = todayAttendees.map((a) => {
         const existing = prev.find((p) => p.id === a.id);
         if (existing) return existing;
@@ -2386,11 +2409,12 @@ function App() {
         return { id: a.id, name: (m && m.name) || a.name, gamesPlayed: 0, wins: 0, losses: 0 };
       });
       // 지금 경기 중인 사람은 일정에서 취소했더라도, 진행 중인 경기가 안 깨지게 그대로 유지해줘요
+      const stickyKept = prev.filter((p) => sticky.some((q) => q.id === p.id));
       const stillPlaying = prev.filter((p) => {
         if (attendeeIds.has(p.id) || String(p.id).startsWith("guest_")) return false;
         return Object.values(courtMatches).some((m) => m && !m.done && m.date === todayStr() && [...m.teamA, ...m.teamB].some((x) => x.id === p.id));
       });
-      const next = [...attendingMembers, ...keptGuests, ...stillPlaying];
+      const next = [...attendingMembers, ...stickyKept.filter((p) => !attendingMembers.some((a) => a.id === p.id)), ...keptGuests, ...stillPlaying];
       // 실제로 뭔가 달라졌을 때만 새 배열을 반환해서 불필요한 리렌더를 줄여요
       const sameLength = next.length === prev.length;
       const sameIds = sameLength && next.every((p) => prev.some((pp) => pp.id === p.id));
@@ -2417,7 +2441,7 @@ function App() {
     const t = setTimeout(async () => {
       const have = new Set((checkinlog || []).filter((c) => c.date === todayStr()).map((c) => c.memberId));
       const pend = pendingRsvpRef.current || {};
-      const miss = combinedTodayAttendees(schedule, checkinlog, roster).map((a) => a.id).filter((id) => !have.has(id) && !(pend[id] && pend[id].status === "out") && roster.some((r) => r.id === id));
+      const miss = [...combinedTodayAttendees(schedule, checkinlog, roster).map((a) => a.id), ...stickyRef.current].filter((id) => !have.has(id) && !(pend[id] && pend[id].status === "out") && roster.some((r) => r.id === id));
       if (!miss.length) return;
       persistAttInFlight.current = true;
       try {
@@ -5076,7 +5100,7 @@ function App() {
             {attLog.length > 0 && (
               <details className="mt-2 rounded-xl px-3 py-2" style={{ backgroundColor: "#F4F8FF" }}>
                 <summary className="text-[11px] font-bold cursor-pointer" style={{ color: "var(--bc-blue)" }}>📜 참석 변동 기록 {attLog.length}건 (왜 줄었는지 확인용)</summary>
-                <div className="mt-1.5 space-y-1">{attLog.map((r, i) => (<p key={i} className="text-[11px]" style={{ color: r.kind === "out" ? "#C2410C" : "#15803D" }}>{r.t} · <b>{r.name}</b> {r.kind === "out" ? "빠짐" : "들어옴"} — {r.why}</p>))}</div>
+                <div className="mt-1.5 space-y-1">{attLog.map((r, i) => (<p key={i} className="text-[11px]" style={{ color: r.kind === "out" ? "#C2410C" : r.kind === "keep" ? "#2B63D9" : "#15803D" }}>{r.t} · <b>{r.name}</b> {r.kind === "out" ? "빠짐" : r.kind === "keep" ? "🛡️ 유지" : "들어옴"} — {r.why}</p>))}</div>
               </details>
             )}
             {adminOn && (() => {
@@ -6408,129 +6432,136 @@ function App() {
             }
 
             return (
-              <div className="space-y-4">
+              <div className="space-y-4 pb-24">
                 {/* 예시 이미지와 동일한 구성: 프로필 헤더 + 경기요약/최근경기 2단 + 최근5경기 + 더보기 */}
-                <div className="bc-card overflow-hidden">
-                  <div className="p-4 flex items-center gap-3.5 border-b" style={{ borderColor: "var(--bc-line)" }}>
-                    <div className="min-w-0 flex-1">
+                {/* 프로필 */}
+                <div className="bc-card p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-lg font-bold text-stone-800 truncate">{myMember ? myMember.name : "나"}</p>
-                        <span className="bc-badge2" style={{ backgroundColor: "var(--bc-blue)", color: "#fff" }}>
+                        <p className="text-[24px] font-black truncate" style={{ color: "var(--bc-navy)" }}>{myMember ? myMember.name : "나"}</p>
+                        <span className="rounded-full font-bold" style={{ backgroundColor: "var(--bc-blue)", color: "#fff", fontSize: 13, padding: "4px 12px" }}>
                           {myStage === "provisional0" ? "🆕 평가중" : myStage === "provisional1" ? "🟡 임시급수" : `${myTier}급`}
                         </span>
                       </div>
-                      <p className="text-sm text-stone-500 mt-0.5">실력점수 <b className="text-stone-700">{Math.round(mySkill)}</b>점</p>
                       {myStage !== "rated" && (
-                        <p className="text-[11px] mt-1" style={{ color: "var(--bc-blue)" }}>
+                        <p className="text-[13px] mt-1.5" style={{ color: "var(--bc-blue)" }}>
                           {myStage === "provisional0" ? "평가중 → 10경기 이상 시 정식급수" : "임시급수 → 10경기 이상 시 정식급수"}
                         </p>
                       )}
                     </div>
-                  </div>
-
-                  {s.games === 0 ? (
-                    <div className="px-4 py-8 text-center">
-                      <p className="text-3xl mb-2">🏸</p>
-                      <p className="text-sm font-semibold text-stone-600">아직 경기 기록이 없어요</p>
-                      <p className="text-xs text-stone-400 mt-1">첫 경기를 마치면 여기에 기록이 쌓여요.</p>
+                    <div className="text-right shrink-0 rounded-2xl px-3 py-2" style={{ backgroundColor: "var(--bc-blue-soft)" }}>
+                      <p className="text-[13px] text-stone-500">실력점수</p>
+                      <p className="text-[20px] font-black" style={{ color: "var(--bc-navy)" }}>{Math.round(mySkill)}</p>
                     </div>
-                  ) : (
-                    <>
-                      <div className="grid grid-cols-2">
-                        {/* 경기 요약 */}
-                        <div className="p-4 space-y-2.5 border-r" style={{ borderColor: "var(--bc-line)" }}>
-                          <p className="text-xs font-bold text-stone-400 mb-1">경기 요약</p>
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm text-stone-500">총 경기</span>
-                            <span className="text-sm font-bold text-stone-800">{s.games}경기</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm text-stone-500">승</span>
-                            <span className="text-sm font-bold" style={{ color: "#16A34A" }}>{s.wins}</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm text-stone-500">패</span>
-                            <span className="text-sm font-bold" style={{ color: "#DC2626" }}>{s.losses}</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm text-stone-500">승률</span>
-                            <span className="text-sm font-bold" style={{ color: "var(--bc-blue)" }}>{rate}%</span>
-                          </div>
-                        </div>
+                  </div>
+                </div>
 
-                        {/* 최근 경기 기록 */}
-                        <div className="p-4">
-                          <p className="text-xs font-bold text-stone-400 mb-2">최근 경기 기록</p>
-                          <div className="space-y-2">
-                            {allRecent.slice(0, 5).map((m) => {
-                              const won = myWon(m);
-                              const shortDate = (m.date || "").slice(5).replace("-", "/");
+                {s.games === 0 ? (
+                  <div className="bc-card px-4 py-10 text-center">
+                    <p className="text-3xl mb-2">🏸</p>
+                    <p className="text-[15px] font-semibold text-stone-600">아직 경기 기록이 없어요</p>
+                    <p className="text-[13px] text-stone-400 mt-1">첫 경기를 마치면 여기에 기록이 쌓여요.</p>
+                  </div>
+                ) : (
+                  <>
+                    {/* 경기 기록 요약 */}
+                    <div className="grid grid-cols-3 gap-3">
+                      {[["총 경기", s.games, "var(--bc-navy)", "#FFFFFF"], ["승리", s.wins, "#2F8F4E", "#EEF9F1"], ["패배", s.losses, "#D8503F", "#FDF1F0"]].map(([label, val, color, bg]) => (
+                        <div key={label} className="rounded-3xl py-4 text-center" style={{ backgroundColor: bg, boxShadow: "0 4px 14px rgba(43,99,217,0.08)" }}>
+                          <p className="text-[13px] font-semibold text-stone-500">{label}</p>
+                          <p className="text-[30px] leading-tight font-black" style={{ color }}>{val}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* 승률 */}
+                    <div className="bc-card p-5">
+                      <div className="flex items-end justify-between">
+                        <p className="text-[14px] font-bold text-stone-500">승률</p>
+                        <p className="text-[32px] leading-none font-black" style={{ color: "var(--bc-blue)" }}>{rate}<span className="text-[18px]">%</span></p>
+                      </div>
+                      <div className="mt-3 h-3 rounded-full overflow-hidden" style={{ backgroundColor: "#E6EEFB" }}>
+                        <div className="h-full rounded-full" style={{ width: `${rate}%`, background: "linear-gradient(90deg,#7FB0FF,#2B63D9)" }} />
+                      </div>
+                      <p className="text-[13px] text-stone-400 mt-2">{s.wins}승 {s.losses}패</p>
+                    </div>
+
+                    {/* 최근 5경기 */}
+                    {last5.length > 0 && (
+                      <div className="bc-card p-5">
+                        <p className="text-[14px] font-bold text-stone-500 mb-3">최근 5경기</p>
+                        <div className="grid grid-cols-5 gap-2">
+                          {last5.map((won, i) => (
+                            <div key={i} className="rounded-2xl py-2.5 text-center" style={won ? { backgroundColor: "#EEF9F1", color: "#2F8F4E" } : { backgroundColor: "#FDF1F0", color: "#D8503F" }}>
+                              <p className="text-[20px] leading-none font-black">{won ? "✓" : "✕"}</p>
+                              <p className="text-[13px] font-bold mt-1">{won ? "승" : "패"}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 실력점수 그래프 */}
+                    {(() => {
+                      const rows = allRecent.filter((m) => m.skillDeltas && m.skillDeltas[viewId]).slice(0, 10).reverse().map((m) => ({ date: (m.date || "").slice(5).replace("-", "/"), before: Math.round(m.skillDeltas[viewId].before), after: Math.round(m.skillDeltas[viewId].after) }));
+                      if (rows.length < 2) return null;
+                      const W = 340, H = 170, pl = 14, pr = 14, pt = 28, pb = 22;
+                      const vals = rows.map((r) => r.after);
+                      const mn = Math.min(...vals), mx = Math.max(...vals), rg = Math.max(1, mx - mn);
+                      const X = (i) => pl + (i * (W - pl - pr)) / (rows.length - 1);
+                      const Y = (v) => pt + (1 - (v - mn) / rg) * (H - pt - pb);
+                      const path = rows.map((r, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(r.after).toFixed(1)).join(" ");
+                      const area = path + ` L${X(rows.length - 1).toFixed(1)} ${H - pb} L${X(0).toFixed(1)} ${H - pb} Z`;
+                      const lbl = rows.length > 7 ? (i) => i === 0 || i === rows.length - 1 || r_isExt(i) : () => true;
+                      function r_isExt(i) { return vals[i] === mx || vals[i] === mn; }
+                      return (
+                        <div className="bc-card p-5">
+                          <div className="flex items-center justify-between mb-2">
+                            <p className="text-[14px] font-bold text-stone-500">📈 실력점수 변화</p>
+                            <p className="text-[13px] text-stone-400">최근 {rows.length}경기</p>
+                          </div>
+                          <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: "auto" }}>
+                            <defs><linearGradient id="rcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2B63D9" stopOpacity="0.22" /><stop offset="1" stopColor="#2B63D9" stopOpacity="0" /></linearGradient></defs>
+                            <path d={area} fill="url(#rcg)" />
+                            <path d={path} fill="none" stroke="#2B63D9" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+                            {rows.map((r, i) => (
+                              <g key={i}>
+                                <circle cx={X(i)} cy={Y(r.after)} r="5" fill="#fff" stroke="#2B63D9" strokeWidth="3" />
+                                {lbl(i) && <text x={X(i)} y={Y(r.after) - 10} textAnchor={i === 0 ? "start" : i === rows.length - 1 ? "end" : "middle"} fontSize="13" fontWeight="800" fill="#1B2B5A">{r.after}</text>}
+                              </g>
+                            ))}
+                            <text x={pl} y={H - 4} fontSize="12" fill="#8C99B8">{rows[0].date}</text>
+                            <text x={W - pr} y={H - 4} fontSize="12" fill="#8C99B8" textAnchor="end">{rows[rows.length - 1].date}</text>
+                          </svg>
+                          <div className="mt-3 space-y-1.5">
+                            {[...rows].reverse().slice(0, 5).map((r, i) => {
+                              const d = r.after - r.before;
                               return (
-                                <button
-                                  key={m.id}
-                                  onClick={() => setRecordDetailId(m.id)}
-                                  className="w-full flex items-center justify-between"
-                                >
-                                  <span className="text-xs text-stone-500">{shortDate}</span>
-                                  <span
-                                    className="bc-badge2"
-                                    style={won ? { backgroundColor: "#DCFCE7", color: "#16A34A" } : { backgroundColor: "#FEE2E2", color: "#DC2626" }}
-                                  >
-                                    {won ? "승리" : "패배"}
-                                  </span>
-                                </button>
+                                <div key={i} className="flex items-center justify-between text-[14px] rounded-xl px-3 py-2" style={{ backgroundColor: "#F6F9FF" }}>
+                                  <span className="text-stone-500">{r.date}</span>
+                                  <span className="text-stone-700">{r.before} → <b>{r.after}</b></span>
+                                  <b style={{ color: d >= 0 ? "#2F8F4E" : "#D8503F" }}>{d >= 0 ? "+" : ""}{d}</b>
+                                </div>
                               );
                             })}
                           </div>
                         </div>
-                      </div>
+                      );
+                    })()}
 
-                      {/* 최근 5경기 */}
-                      {last5.length > 0 && (
-                        <div className="px-4 pb-3 pt-3 border-t flex items-center gap-2" style={{ borderColor: "var(--bc-line)" }}>
-                          <span className="text-xs text-stone-400 shrink-0">최근 5경기</span>
-                          <div className="flex gap-1.5 text-base">
-                            {last5.map((won, i) => <span key={i}>{won ? "🟢" : "🔴"}</span>)}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 실력점수 변화 — 5경기 이상 쌓였을 때만 살짝 보여줘요 */}
-                      {scoreTrend.length >= 5 && (
-                        <div className="px-4 pb-4 pt-3 border-t" style={{ borderColor: "var(--bc-line)" }}>
-                          <p className="text-xs text-stone-400 mb-2">📈 실력점수 변화</p>
-                          <div className="flex items-end gap-1 h-12">
-                            {(() => {
-                              const min = Math.min(...scoreTrend), max = Math.max(...scoreTrend);
-                              const range = Math.max(1, max - min);
-                              return scoreTrend.map((v, i) => (
-                                <div key={i} className="flex-1 flex flex-col items-center justify-end h-full" title={String(v)}>
-                                  <div
-                                    className="w-full rounded-t"
-                                    style={{ height: `${Math.max(8, ((v - min) / range) * 100)}%`, backgroundColor: "var(--bc-blue)" }}
-                                  />
-                                </div>
-                              ));
-                            })()}
-                          </div>
-                          <p className="text-[11px] text-stone-400 mt-1.5 text-center">{scoreTrend.join(" → ")}</p>
-                        </div>
-                      )}
-
+                    {/* 최근 경기 */}
+                    <div className="bc-card p-5">
+                      <p className="text-[14px] font-bold text-stone-500 mb-3">최근 경기 기록</p>
+                      <div className="space-y-2">{allRecent.slice(0, 5).map(renderMatchRow)}</div>
                       {allRecent.length > 5 && (
-                        <div className="px-4 pb-4">
-                          <button
-                            onClick={() => setShowFullRecords(true)}
-                            className="bc-btn-lg w-full text-xs font-semibold border"
-                            style={{ borderColor: "var(--bc-line)", color: "var(--bc-sub)" }}
-                          >
-                            더보기 ({allRecent.length}경기 전체)
-                          </button>
-                        </div>
+                        <button onClick={() => setShowFullRecords(true)} className="w-full mt-3 rounded-2xl py-3 text-[14px] font-bold border" style={{ borderColor: "var(--bc-line)", color: "var(--bc-blue)" }}>
+                          전체 보기 ({allRecent.length}경기)
+                        </button>
                       )}
-                    </>
-                  )}
-                </div>
+                    </div>
+                  </>
+                )}
 
 
                 {/* 🤝 파트너·상대·점수 분석 */}
@@ -6574,50 +6605,92 @@ function App() {
                   const listO = [...oList].sort((a, b) => b.g - a.g || rate(b) - rate(a));
                   const shownP = analysisAll ? listP : listP.slice(0, 6);
                   const shownO = analysisAll ? listO : listO.slice(0, 6);
+                  const Tile = ({ icon, label, o, good }) => (
+                    <div className="rounded-2xl p-3" style={{ backgroundColor: good ? "#EEF9F1" : "#FDF1F0" }}>
+                      <p className="text-[13px] font-bold" style={{ color: good ? "#2F8F4E" : "#D8503F" }}>{icon} {label}</p>
+                      {o ? (
+                        <>
+                          <p className="text-[18px] font-black mt-1.5 truncate" style={{ color: "var(--bc-navy)" }}>{o.name}</p>
+                          <p className="text-[13px] text-stone-500 mt-0.5">{o.g}경기 · {o.w}승 {o.g - o.w}패</p>
+                          <p className="text-[24px] leading-tight font-black mt-1" style={{ color: good ? "#2F8F4E" : "#D8503F" }}>{Math.round(rate(o) * 100)}%</p>
+                        </>
+                      ) : <p className="text-[13px] text-stone-400 mt-3">아직 없어요</p>}
+                    </div>
+                  );
+                  const ListRows = ({ list, word }) => (
+                    <div className="mt-3 space-y-1.5">
+                      {list.map((o) => (
+                        <div key={o.id} className="flex items-center justify-between rounded-xl px-3 py-2.5" style={{ backgroundColor: "#F6F9FF" }}>
+                          <div className="min-w-0">
+                            <p className="text-[15px] font-bold truncate" style={{ color: "var(--bc-navy)" }}>{o.name}</p>
+                            <p className="text-[13px] text-stone-400">{o.g}번 {word}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-[14px] font-bold text-stone-600">{o.w}승 {o.g - o.w}패</p>
+                            <p className="text-[14px] font-black" style={{ color: rate(o) >= 0.5 ? "#2F8F4E" : "#D8503F" }}>{Math.round(rate(o) * 100)}%</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                  const moreBtn = (listP.length > 6 || listO.length > 6) ? (
+                    <button onClick={() => setAnalysisAll((v) => !v)} className="w-full rounded-2xl py-3 text-[14px] font-bold border" style={{ borderColor: "var(--bc-line)", color: "var(--bc-blue)" }}>{analysisAll ? "접기" : "전체 보기"}</button>
+                  ) : null;
                   return (
-                    <div className="bc-card p-4 space-y-4">
-                      <p className="text-sm font-bold text-stone-800">🤝 파트너 · 상대 · 점수 분석</p>
-                      <div>
-                        <p className="text-xs font-bold text-stone-400 mb-1">파트너 궁합 {pEligible.length === 0 && <span className="font-normal">(2경기 이상 함께한 사람이 아직 없어서 1경기 기준)</span>}</p>
-                        <Row icon="💚" label="가장 잘 맞는 파트너" o={bestP} good />
-                        <Row icon="💔" label="가장 안 맞는 파트너" o={bestP && worstP && worstP.id === bestP.id ? null : worstP} />
-                        <div className="mt-2 space-y-1">
-                          {shownP.map((o) => (
-                            <div key={o.id} className="flex items-center justify-between text-xs">
-                              <span className="text-stone-700">{o.name}</span>
-                              <span className="text-stone-400">{o.g}번 같은 팀 · <span style={{ color: rate(o) >= 0.5 ? "#16A34A" : "#DC2626" }}>{fmt(o)}</span></span>
-                            </div>
-                          ))}
+                    <>
+                      <div className="bc-card p-5">
+                        <p className="text-[16px] font-black" style={{ color: "var(--bc-navy)" }}>🤝 파트너 궁합</p>
+                        {pEligible.length === 0 && <p className="text-[13px] text-stone-400 mt-1">2경기 이상 함께한 사람이 아직 없어서 1경기 기준이에요.</p>}
+                        <div className="grid grid-cols-2 gap-3 mt-3">
+                          <Tile icon="💚" label="가장 잘 맞는" o={bestP} good />
+                          <Tile icon="💔" label="가장 안 맞는" o={bestP && worstP && worstP.id === bestP.id ? null : worstP} />
                         </div>
+                        <ListRows list={shownP} word="같은 팀" />
                       </div>
-                      <div className="border-t pt-3" style={{ borderColor: "var(--bc-line)" }}>
-                        <p className="text-xs font-bold text-stone-400 mb-1">상대 전적</p>
-                        <Row icon="😎" label="가장 잘 이기는 상대" o={easyO} good />
-                        <Row icon="😰" label="가장 약한 상대 (자주 짐)" o={hardO && easyO && hardO.id === easyO.id ? null : hardO} />
-                        <div className="mt-2 space-y-1">
-                          {shownO.map((o) => (
-                            <div key={o.id} className="flex items-center justify-between text-xs">
-                              <span className="text-stone-700">{o.name}</span>
-                              <span className="text-stone-400">{o.g}번 상대 · <span style={{ color: rate(o) >= 0.5 ? "#16A34A" : "#DC2626" }}>{fmt(o)}</span></span>
-                            </div>
-                          ))}
+                      <div className="bc-card p-5">
+                        <p className="text-[16px] font-black" style={{ color: "var(--bc-navy)" }}>⚔️ 상대 전적</p>
+                        <div className="grid grid-cols-2 gap-3 mt-3">
+                          <Tile icon="😎" label="가장 잘 이기는" o={easyO} good />
+                          <Tile icon="😰" label="가장 어려운" o={hardO && easyO && hardO.id === easyO.id ? null : hardO} />
                         </div>
+                        <ListRows list={shownO} word="상대" />
+                        {moreBtn && <div className="mt-3">{moreBtn}</div>}
                       </div>
-                      {(listP.length > 6 || listO.length > 6) && (
-                        <button onClick={() => setAnalysisAll((v) => !v)} className="w-full text-xs font-semibold py-2 rounded-lg border" style={{ borderColor: "var(--bc-line)", color: "var(--bc-sub)" }}>{analysisAll ? "접기" : "전체 보기"}</button>
-                      )}
-                      <div className="border-t pt-3" style={{ borderColor: "var(--bc-line)" }}>
-                        <p className="text-xs font-bold text-stone-400 mb-1">점수 (점수를 입력한 {scored}경기 기준)</p>
-                        {scored === 0 ? <p className="text-xs text-stone-400">점수가 입력된 경기가 아직 없어요.</p> : (
-                          <div className="space-y-1.5 text-sm">
-                            <div className="flex justify-between"><span className="text-xs text-stone-500">평균 득점 : 실점</span><b>{(pf / scored).toFixed(1)} : {(pa / scored).toFixed(1)}</b></div>
-                            <div className="flex justify-between"><span className="text-xs text-stone-500">접전 (2점 차 이내)</span><b>{close.w}승 {close.l}패</b></div>
-                            {bigWin && <div className="flex justify-between gap-2"><span className="text-xs text-stone-500 shrink-0">🔥 가장 크게 이긴 경기</span><span className="text-right text-xs"><b style={{ color: "#16A34A" }}>{bigWin.my} : {bigWin.op}</b> <span className="text-stone-400">{bigWin.date} · {bigWin.who ? bigWin.who + " 와(과) 함께, " : ""}vs {bigWin.vs}</span></span></div>}
-                            {bigLoss && <div className="flex justify-between gap-2"><span className="text-xs text-stone-500 shrink-0">🥶 가장 크게 진 경기</span><span className="text-right text-xs"><b style={{ color: "#DC2626" }}>{bigLoss.my} : {bigLoss.op}</b> <span className="text-stone-400">{bigLoss.date} · {bigLoss.who ? bigLoss.who + " 와(과) 함께, " : ""}vs {bigLoss.vs}</span></span></div>}
+                      <div className="bc-card p-5">
+                        <p className="text-[16px] font-black" style={{ color: "var(--bc-navy)" }}>📊 세부 경기 분석</p>
+                        <p className="text-[13px] text-stone-400 mt-1">점수를 입력한 {scored}경기 기준</p>
+                        {scored === 0 ? <p className="text-[14px] text-stone-400 mt-3">점수가 입력된 경기가 아직 없어요.</p> : (
+                          <div className="mt-3 space-y-3">
+                            <div className="grid grid-cols-2 gap-3">
+                              <div className="rounded-2xl p-3 text-center" style={{ backgroundColor: "#F6F9FF" }}>
+                                <p className="text-[13px] text-stone-500">평균 득점</p>
+                                <p className="text-[26px] leading-tight font-black" style={{ color: "var(--bc-blue)" }}>{(pf / scored).toFixed(1)}</p>
+                              </div>
+                              <div className="rounded-2xl p-3 text-center" style={{ backgroundColor: "#F6F9FF" }}>
+                                <p className="text-[13px] text-stone-500">평균 실점</p>
+                                <p className="text-[26px] leading-tight font-black" style={{ color: "var(--bc-navy)" }}>{(pa / scored).toFixed(1)}</p>
+                              </div>
+                            </div>
+                            <div className="rounded-2xl p-3 flex items-center justify-between" style={{ backgroundColor: "#F6F9FF" }}>
+                              <div><p className="text-[14px] font-bold text-stone-600">접전 기록</p><p className="text-[13px] text-stone-400">2점 차 이내</p></div>
+                              <p className="text-[22px] font-black" style={{ color: "var(--bc-navy)" }}>{close.w}승 {close.l}패</p>
+                            </div>
+                            {bigWin && (
+                              <div className="rounded-2xl p-3" style={{ backgroundColor: "#EEF9F1" }}>
+                                <div className="flex items-center justify-between"><p className="text-[14px] font-bold" style={{ color: "#2F8F4E" }}>🔥 가장 크게 이긴 경기</p><p className="text-[24px] font-black" style={{ color: "#2F8F4E" }}>{bigWin.my} : {bigWin.op}</p></div>
+                                <p className="text-[13px] text-stone-500 mt-1">{bigWin.date} · {bigWin.who ? bigWin.who + " 와(과) 함께, " : ""}vs {bigWin.vs}</p>
+                              </div>
+                            )}
+                            {bigLoss && (
+                              <div className="rounded-2xl p-3" style={{ backgroundColor: "#FDF1F0" }}>
+                                <div className="flex items-center justify-between"><p className="text-[14px] font-bold" style={{ color: "#D8503F" }}>🥶 가장 크게 진 경기</p><p className="text-[24px] font-black" style={{ color: "#D8503F" }}>{bigLoss.my} : {bigLoss.op}</p></div>
+                                <p className="text-[13px] text-stone-500 mt-1">{bigLoss.date} · {bigLoss.who ? bigLoss.who + " 와(과) 함께, " : ""}vs {bigLoss.vs}</p>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
-                    </div>
+                    </>
                   );
                 })()}
 
