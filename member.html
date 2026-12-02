@@ -412,6 +412,7 @@ function MemberDetail({ m, data, onClose, onSetBase }) {
               <p className="text-[13px] text-stone-400 text-center">※ 최근 경기 기록(최대 150경기) 기준이에요. (화면 v12-3)</p>
             </>
           )}
+          {m.prof && m.prof.bd && <BadgeBoard stat={badgeStatFromProf(m.prof)} att={m.prof.ex || 0} soc={m.prof.so || 0} storeKey={"bm_bdseen_" + m.name} ready={true} />}
           <button onClick={() => { onSetBase(m.name); onClose(); }} className="w-full text-[15px] font-black py-3 rounded-full text-white" style={{ background: "linear-gradient(90deg,#2B63D9,#4F86F0)" }}>이 사람 기준으로 점수 차이 비교하기</button>
         </div>
       </div>
@@ -493,13 +494,133 @@ const XP_STAGES = [
   { xp: 1500, name: "WCB 플레이어", tag: "WCB와 함께하는 진정한 배드민턴러!" },
   { xp: 3500, name: "WCB 마스터", tag: "WCB의 전설이 되다!" },
 ];
-const BADGES = {
-  first: ["🐣", "첫 경기", "첫 경기를 했어요"], g10: ["🏸", "10경기", "경기 10번 달성"], g50: ["💪", "50경기", "경기 50번 달성"], g100: ["🏋️", "100경기", "경기 100번 달성"],
-  d5: ["📅", "개근 도전", "5일 참석"], d10: ["📆", "열정 멤버", "10일 참석"], d20: ["🗓️", "WCB 단골", "20일 참석"], d50: ["👑", "WCB 터줏대감", "50일 참석"],
-  p5: ["🤝", "친구 만들기", "파트너 5명과 한 팀"], p10: ["🌈", "마당발", "파트너 10명과 한 팀"], p20: ["🌍", "인싸 중의 인싸", "파트너 20명과 한 팀"],
-  w10: ["🏅", "10승", "10승 달성"], w30: ["🥈", "30승", "30승 달성"], w50: ["🥇", "50승", "50승 달성"], s3: ["🔥", "3연승", "3연승을 했어요"], s5: ["⚡", "5연승", "5연승을 했어요"],
-  m5: ["🎯", "미션 5개", "미션 5개 달성"], m20: ["🎖️", "미션 20개", "미션 20개 달성"], m50: ["🏆", "미션 마스터", "미션 50개 달성"], r60: ["📈", "승률 60%", "20경기 이상, 승률 60%"],
-};
+const BADGE_META = [
+  { key: "att10", tier: 0, icon: "🌱", name: "운동 새싹", desc: "누적 운동 참석 10회", target: 10, unit: "회" },
+  { key: "att30", tier: 0, icon: "💪", name: "꾸준한 도전자", desc: "누적 운동 참석 30회", target: 30, unit: "회" },
+  { key: "att50", tier: 0, icon: "👑", name: "출석왕", desc: "누적 운동 참석 50회", target: 50, unit: "회" },
+  { key: "wk4", tier: 0, icon: "📆", name: "성실한 운동러", desc: "4주 연속 운동 참석", target: 4, unit: "주" },
+  { key: "g10", tier: 0, icon: "🏸", name: "게임 수집가", desc: "누적 게임 10게임", target: 10, unit: "게임" },
+  { key: "g50", tier: 1, icon: "🎖️", name: "백전노장", desc: "누적 게임 50게임", target: 50, unit: "게임" },
+  { key: "g100", tier: 1, icon: "🏆", name: "게임 마스터", desc: "누적 게임 100게임", target: 100, unit: "게임" },
+  { key: "d10", tier: 1, icon: "🔥", name: "불꽃 투혼", desc: "하루 10게임 참여", target: 10, unit: "게임" },
+  { key: "p10", tier: 1, icon: "🤝", name: "파트너 수집가", desc: "서로 다른 파트너 10명과 경기", target: 10, unit: "명" },
+  { key: "p30", tier: 1, icon: "🌈", name: "파트너 컬렉터", desc: "서로 다른 파트너 30명과 경기", target: 30, unit: "명" },
+  { key: "o10", tier: 2, icon: "🧑‍🤝‍🧑", name: "인맥왕", desc: "서로 다른 상대 10명과 경기", target: 10, unit: "명" },
+  { key: "o30", tier: 2, icon: "🌍", name: "만남의 달인", desc: "서로 다른 상대 30명과 경기", target: 30, unit: "명" },
+  { key: "sp10", tier: 2, icon: "👯", name: "환상의 복식조", desc: "동일 파트너와 누적 10게임", target: 10, unit: "게임" },
+  { key: "rv10", tier: 2, icon: "⚔️", name: "라이벌 탄생", desc: "동일 상대와 누적 10게임", target: 10, unit: "게임" },
+  { key: "w10", tier: 2, icon: "🏅", name: "승리의 시작", desc: "누적 10승", target: 10, unit: "승" },
+  { key: "w50", tier: 3, icon: "🥇", name: "승리 수집가", desc: "누적 50승", target: 50, unit: "승" },
+  { key: "u5", tier: 3, icon: "🛡️", name: "무패의 하루", desc: "하루 5게임 이상 참여, 그날 모든 경기 승리", target: 5, unit: "게임" },
+  { key: "red5", tier: 3, icon: "🔴", name: "홍팀의 영광", desc: "홍팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
+  { key: "blue5", tier: 3, icon: "🔵", name: "청팀의 영광", desc: "청팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
+  { key: "soc10", tier: 3, icon: "🎉", name: "친목의 달인", desc: "공식 친목 활동 누적 10회 참석", target: 10, unit: "회" },
+];
+const BADGE_TIERS = [
+  { name: "브론즈", color: "#B87333", soft: "#FBF0E6", ring: "#E6BD97" },
+  { name: "실버", color: "#6F7C8E", soft: "#F1F4F8", ring: "#C5CDD8" },
+  { name: "골드", color: "#B98300", soft: "#FFF7DB", ring: "#F2CF66" },
+  { name: "다이아", color: "#2B63D9", soft: "#EAF1FF", ring: "#9CBBFA" },
+];
+function BadgeBoard({ stat, att, soc, storeKey, ready }) {
+  const [pop, setPop] = useState([]);
+  const doneKeys = BADGE_META.filter((b) => stat[b.key] && stat[b.key].done).map((b) => b.key);
+  const sig = doneKeys.join(",");
+  useEffect(() => {
+    if (!ready || !storeKey) return;
+    try {
+      const raw = localStorage.getItem(storeKey);
+      if (raw === null) { localStorage.setItem(storeKey, JSON.stringify(doneKeys)); setPop([]); return; }
+      const seen = JSON.parse(raw) || [];
+      setPop(doneKeys.filter((k) => !seen.includes(k)));
+    } catch (e) { setPop([]); }
+  }, [storeKey, sig, ready]);
+  function closePop() {
+    try { const seen = JSON.parse(localStorage.getItem(storeKey) || "[]"); localStorage.setItem(storeKey, JSON.stringify([...new Set([...seen, pop[0]])])); } catch (e) {}
+    setPop(pop.slice(1));
+  }
+  const NAVY = "#1B2B5A";
+  const socCur = Math.min(soc || 0, 10);
+  const total = doneKeys.length;
+  const fresh = pop.length ? BADGE_META.find((b) => b.key === pop[0]) : null;
+  const freshStat = fresh ? stat[fresh.key] : null;
+  return (
+    <div className="space-y-3">
+      <style>{`@keyframes bdPop{0%{transform:scale(.2) rotate(-14deg);opacity:0}55%{transform:scale(1.18) rotate(5deg);opacity:1}100%{transform:scale(1) rotate(0)}}@keyframes bdFloat{0%{transform:translateY(20px) scale(.6);opacity:0}20%{opacity:1}100%{transform:translateY(-150px) scale(1.1);opacity:0}}`}</style>
+      <div className="bc-card p-5">
+        <div className="flex items-baseline justify-between">
+          <p className="text-[16px] font-black" style={{ color: NAVY }}>🏅 뱃지</p>
+          <p className="text-[15px] font-black" style={{ color: "#2B63D9" }}>{total}<span className="text-[13px] font-semibold text-stone-400"> / {BADGE_META.length}개</span></p>
+        </div>
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          {[["운동 참석", `${att || 0}회`, "#2B63D9"], ["친목 참석", `${soc || 0}회`, "#C26A8A"], ["친목의 달인", `${socCur}/10회`, NAVY], ["남은 횟수", socCur >= 10 ? "달성!" : `${10 - socCur}회`, "#6F7C8E"]].map(([l, v, c]) => (
+            <div key={l} className="rounded-2xl px-3 py-2.5" style={{ backgroundColor: "#F6F9FF" }}>
+              <p className="text-[13px] text-stone-500">{l}</p>
+              <p className="text-[20px] leading-tight font-black" style={{ color: c }}>{v}</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-[13px] text-stone-400 mt-2">친목 참석은 운동 참석 횟수에 합산되지 않아요.</p>
+      </div>
+      {BADGE_TIERS.map((tr, ti) => {
+        const list = BADGE_META.filter((b) => b.tier === ti);
+        const n = list.filter((b) => stat[b.key] && stat[b.key].done).length;
+        return (
+          <div key={tr.name} className="bc-card p-4">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-[15px] font-black" style={{ color: tr.color }}>● {tr.name}</p>
+              <p className="text-[13px] font-bold text-stone-400">{n}/{list.length}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {list.map((b) => {
+                const s = stat[b.key] || { cur: 0, done: false, date: null };
+                const on = !!s.done;
+                const cur = Math.min(s.cur || 0, b.target);
+                const pct = Math.round((cur / b.target) * 100);
+                return (
+                  <div key={b.key} className="rounded-2xl p-3" style={on ? { backgroundColor: tr.soft, border: "2px solid " + tr.ring } : { backgroundColor: "#F3F4F6", border: "2px solid transparent" }}>
+                    <div className="flex items-center gap-2">
+                      <div style={{ width: 42, height: 42, borderRadius: 14, background: on ? "#fff" : "#E5E7EB", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, flexShrink: 0, filter: on ? "none" : "grayscale(1) brightness(0.6)", opacity: on ? 1 : 0.5 }}>{b.icon}</div>
+                      <p className="text-[14px] font-black leading-tight" style={{ color: on ? NAVY : "#9CA3AF" }}>{b.name}</p>
+                    </div>
+                    <p className="text-[13px] leading-snug mt-2" style={{ color: on ? "#4A5878" : "#9CA3AF" }}>{b.desc}</p>
+                    <div className="mt-2 h-2 rounded-full overflow-hidden" style={{ backgroundColor: on ? "#fff" : "#E5E7EB" }}>
+                      <div style={{ width: pct + "%", height: "100%", backgroundColor: on ? tr.color : "#B6C2DB", borderRadius: 999 }} />
+                    </div>
+                    {on ? (
+                      <p className="text-[13px] font-bold mt-1.5" style={{ color: tr.color }}>✓ 획득{s.date && s.date !== "-" ? " · " + String(s.date).slice(5).replace("-", "/") : ""}</p>
+                    ) : (
+                      <p className="text-[13px] mt-1.5" style={{ color: "#6B7280" }}><b>{cur}/{b.target}{b.unit}</b> ({b.target - cur}{b.unit} 남음)</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+      {fresh && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center px-8" style={{ backgroundColor: "rgba(27,43,90,.55)" }} onClick={closePop}>
+          <div className="relative w-full max-w-xs rounded-[32px] bg-white text-center px-6 py-8" style={{ animation: "bdPop .6s ease-out both" }} onClick={(e) => e.stopPropagation()}>
+            {["✨", "🎉", "⭐", "✨", "🎊", "⭐"].map((e, i) => (<span key={i} style={{ position: "absolute", left: 10 + i * 16 + "%", bottom: 24, fontSize: 20, animation: `bdFloat ${1.6 + (i % 3) * 0.4}s ease-out ${i * 0.12}s infinite` }}>{e}</span>))}
+            <p className="text-[14px] font-bold" style={{ color: "#2B63D9" }}>새 뱃지를 얻었어요!</p>
+            <div style={{ fontSize: 72, lineHeight: 1.2, margin: "10px 0" }}>{fresh.icon}</div>
+            <p className="text-[22px] font-black" style={{ color: NAVY }}>{fresh.name}</p>
+            <p className="text-[14px] mt-1" style={{ color: "#4A5878" }}>{fresh.desc}</p>
+            {freshStat && freshStat.date && freshStat.date !== "-" && <p className="text-[13px] text-stone-400 mt-2">획득일 {freshStat.date}</p>}
+            <button onClick={closePop} className="mt-5 w-full rounded-full py-3 text-[15px] font-black text-white" style={{ background: "linear-gradient(90deg,#2B63D9,#4F86F0)" }}>{pop.length > 1 ? `확인 (${pop.length - 1}개 더 있어요)` : "확인"}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function badgeStatFromProf(p) {
+  const stat = {};
+  BADGE_META.forEach((b) => { const x = (p && p.bd && p.bd[b.key]) || [0, ""]; const done = !!x[1]; stat[b.key] = { cur: x[0] || 0, done, date: done ? x[1] : null }; });
+  return stat;
+}
 const cuteTier = (t) => ({ "평가중": "🥚 평가 중", D: "🌱 새싹 (D)", C: "🌼 꽃봉오리 (C)", B: "🏸 날개짓 (B)", A: "⭐ 반짝이 (A)" })[t] || "🥚 평가 중";
 function MmrChart({ series }) {
   const pts = (series || []).slice(-30);
@@ -567,13 +688,9 @@ function ProfileTab({ data, q }) {
               {r.delta !== null && r.delta !== undefined && <span className="text-xs font-black shrink-0" style={{ color: r.delta >= 0 ? "var(--bc-blue)" : "#D8503F" }}>{r.delta > 0 ? "+" : ""}{r.delta}</span>}
             </div>))}</div>)}
       </div>
-      <div className="bc-card p-4">
-        <p className="text-sm font-black mb-3" style={{ color: "var(--bc-navy)" }}>배지 {(p.badges || []).length}/{Object.keys(BADGES).length}</p>
-        <div className="grid grid-cols-3 gap-2">{Object.keys(BADGES).map((k) => { const on = (p.badges || []).includes(k); const b = BADGES[k]; return (
-          <div key={k} className="rounded-2xl p-2.5 text-center" style={{ backgroundColor: on ? "#EAF1FF" : "#F4F5F8", opacity: on ? 1 : 0.55 }}>
-            <div style={{ fontSize: 28, filter: on ? "none" : "grayscale(1)" }}>{b[0]}</div><p className="text-[11px] font-black mt-1" style={{ color: "var(--bc-navy)" }}>{b[1]}</p><p className="text-[10px] text-stone-400 leading-tight">{b[2]}</p>
-          </div>); })}</div>
-      </div>
+      {p.bd ? <BadgeBoard stat={badgeStatFromProf(p)} att={p.ex || 0} soc={p.so || 0} storeKey={"bm_bdseen_" + m.name} ready={true} /> : (
+        <div className="bc-card p-4"><p className="text-[14px] text-stone-400">뱃지 정보는 운영진 화면이 최신 버전으로 한 번 열리면 보여요.</p></div>
+      )}
     </div>
   );
 }
