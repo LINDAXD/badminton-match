@@ -264,14 +264,17 @@ function MemberDetail({ m, data, onClose, onSetBase }) {
   );
   // 이름별 막대 목록
   const RateList = ({ list, unit }) => (
-    <div className="space-y-2.5 mt-3">
+    <div className="mt-3 space-y-1.5">
       {list.map((o) => (
-        <div key={o.name}>
-          <div className="flex items-center justify-between text-[14px] mb-1">
-            <span className="font-bold" style={{ color: NAVY }}>{o.name}</span>
-            <span className="text-stone-400">{o.g}번 {unit} · <b style={{ color: a.rate(o) >= 0.5 ? GREEN : RED }}>{o.w}승 {o.g - o.w}패 ({Math.round(a.rate(o) * 100)}%)</b></span>
+        <div key={o.name} className="flex items-center justify-between rounded-xl px-3 py-2.5" style={{ backgroundColor: "#F6F9FF" }}>
+          <div className="min-w-0">
+            <p className="text-[15px] font-bold truncate" style={{ color: NAVY }}>{o.name}</p>
+            <p className="text-[13px] text-stone-400">{o.g}번 {unit}</p>
           </div>
-          <WinBar rate={a.rate(o)} />
+          <div className="text-right shrink-0">
+            <p className="text-[14px] font-bold text-stone-600">{o.w}승 {o.g - o.w}패</p>
+            <p className="text-[14px] font-black" style={{ color: a.rate(o) >= 0.5 ? "#2F8F4E" : "#D8503F" }}>{Math.round(a.rate(o) * 100)}%</p>
+          </div>
         </div>
       ))}
     </div>
@@ -406,7 +409,7 @@ function MemberDetail({ m, data, onClose, onSetBase }) {
                   </div>
                 )}
               </div>
-              <p className="text-[13px] text-stone-400 text-center">※ 최근 경기 기록(최대 150경기) 기준이에요. (화면 v12-2)</p>
+              <p className="text-[13px] text-stone-400 text-center">※ 최근 경기 기록(최대 150경기) 기준이에요. (화면 v12-3)</p>
             </>
           )}
           <button onClick={() => { onSetBase(m.name); onClose(); }} className="w-full text-[15px] font-black py-3 rounded-full text-white" style={{ background: "linear-gradient(90deg,#2B63D9,#4F86F0)" }}>이 사람 기준으로 점수 차이 비교하기</button>
