@@ -296,8 +296,10 @@ function MemberDetail({ m, data, onClose, onSetBase }) {
       <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: "#F4F8FF", borderRadius: "28px 28px 0 0" }} onClick={(e) => e.stopPropagation()}>
         <div className="px-5 pt-4 pb-3 flex items-center justify-between sticky top-0 z-10" style={{ backgroundColor: "#F4F8FF" }}>
           <div className="flex items-center gap-2.5 min-w-0">
+            {m.prof && m.prof.bd ? <TierChick tier={tierIdxFor(Object.values(m.prof.bd).filter((x) => x[1]).length)} size={50} /> : (
             <div style={{ width: 46, height: 46, borderRadius: 16, background: "linear-gradient(160deg,#EAF1FF,#fff)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 10px rgba(43,99,217,.12)" }}><ChickImg n={stageIdx + 1} size={38} /></div>
-            <div className="min-w-0"><p className="text-lg font-black truncate" style={{ color: NAVY }}>{m.name} <TierBadge tier={m.tier} /></p>{m.prof && <p className="text-[13px] text-stone-400 -mt-0.5">{stageIdx + 1}단계 {XP_STAGES[stageIdx].name}</p>}</div>
+            )}
+            <div className="min-w-0"><p className="text-lg font-black truncate" style={{ color: NAVY }}>{m.name} <TierBadge tier={m.tier} /></p>{m.prof && <p className="text-[13px] text-stone-400 -mt-0.5">{m.prof.bd ? (() => { const nd = Object.values(m.prof.bd).filter((x) => x[1]).length; const t = TIER_DEFS[tierIdxFor(nd)]; return <><b style={{ color: t.color }}>{t.name}</b> · 뱃지 {nd}/20 · </>; })() : null}{stageIdx + 1}단계 {XP_STAGES[stageIdx].name}</p>}</div>
           </div>
           <button onClick={onClose} className="text-[14px] font-bold px-3.5 py-2 rounded-full bg-white border border-stone-200 text-stone-500 shrink-0">닫기</button>
         </div>
@@ -495,80 +497,180 @@ const XP_STAGES = [
   { xp: 3500, name: "WCB 마스터", tag: "WCB의 전설이 되다!" },
 ];
 const BADGE_META = [
-  { key: "att10", tier: 0, icon: "🌱", name: "운동 새싹", desc: "누적 운동 참석 10회", target: 10, unit: "회" },
-  { key: "att30", tier: 0, icon: "💪", name: "꾸준한 도전자", desc: "누적 운동 참석 30회", target: 30, unit: "회" },
-  { key: "att50", tier: 0, icon: "👑", name: "출석왕", desc: "누적 운동 참석 50회", target: 50, unit: "회" },
-  { key: "wk4", tier: 0, icon: "📆", name: "성실한 운동러", desc: "4주 연속 운동 참석", target: 4, unit: "주" },
-  { key: "g10", tier: 0, icon: "🏸", name: "게임 수집가", desc: "누적 게임 10게임", target: 10, unit: "게임" },
-  { key: "g50", tier: 1, icon: "🎖️", name: "백전노장", desc: "누적 게임 50게임", target: 50, unit: "게임" },
-  { key: "g100", tier: 1, icon: "🏆", name: "게임 마스터", desc: "누적 게임 100게임", target: 100, unit: "게임" },
-  { key: "d10", tier: 1, icon: "🔥", name: "불꽃 투혼", desc: "하루 10게임 참여", target: 10, unit: "게임" },
-  { key: "p10", tier: 1, icon: "🤝", name: "파트너 수집가", desc: "서로 다른 파트너 10명과 경기", target: 10, unit: "명" },
-  { key: "p30", tier: 1, icon: "🌈", name: "파트너 컬렉터", desc: "서로 다른 파트너 30명과 경기", target: 30, unit: "명" },
-  { key: "o10", tier: 2, icon: "🧑‍🤝‍🧑", name: "인맥왕", desc: "서로 다른 상대 10명과 경기", target: 10, unit: "명" },
-  { key: "o30", tier: 2, icon: "🌍", name: "만남의 달인", desc: "서로 다른 상대 30명과 경기", target: 30, unit: "명" },
-  { key: "sp10", tier: 2, icon: "👯", name: "환상의 복식조", desc: "동일 파트너와 누적 10게임", target: 10, unit: "게임" },
-  { key: "rv10", tier: 2, icon: "⚔️", name: "라이벌 탄생", desc: "동일 상대와 누적 10게임", target: 10, unit: "게임" },
-  { key: "w10", tier: 2, icon: "🏅", name: "승리의 시작", desc: "누적 10승", target: 10, unit: "승" },
-  { key: "w50", tier: 3, icon: "🥇", name: "승리 수집가", desc: "누적 50승", target: 50, unit: "승" },
-  { key: "u5", tier: 3, icon: "🛡️", name: "무패의 하루", desc: "하루 5게임 이상 참여, 그날 모든 경기 승리", target: 5, unit: "게임" },
-  { key: "red5", tier: 3, icon: "🔴", name: "홍팀의 영광", desc: "홍팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
-  { key: "blue5", tier: 3, icon: "🔵", name: "청팀의 영광", desc: "청팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
-  { key: "soc10", tier: 3, icon: "🎉", name: "친목의 달인", desc: "공식 친목 활동 누적 10회 참석", target: 10, unit: "회" },
+  { key: "att10", cat: 0, icon: "🌱", name: "운동 새싹", desc: "누적 운동 참석 10회", target: 10, unit: "회" },
+  { key: "att30", cat: 0, icon: "💪", name: "꾸준한 도전자", desc: "누적 운동 참석 30회", target: 30, unit: "회" },
+  { key: "att50", cat: 0, icon: "👑", name: "출석왕", desc: "누적 운동 참석 50회", target: 50, unit: "회" },
+  { key: "wk4", cat: 0, icon: "📆", name: "성실한 운동러", desc: "4주 연속 운동 참석", target: 4, unit: "주" },
+  { key: "g10", cat: 1, icon: "🏸", name: "게임 수집가", desc: "누적 게임 10게임", target: 10, unit: "게임" },
+  { key: "g50", cat: 1, icon: "🎖️", name: "백전노장", desc: "누적 게임 50게임", target: 50, unit: "게임" },
+  { key: "g100", cat: 1, icon: "🏆", name: "게임 마스터", desc: "누적 게임 100게임", target: 100, unit: "게임" },
+  { key: "d10", cat: 1, icon: "🔥", name: "불꽃 투혼", desc: "하루 10게임 참여", target: 10, unit: "게임" },
+  { key: "p10", cat: 2, icon: "🤝", name: "파트너 수집가", desc: "서로 다른 파트너 10명과 경기", target: 10, unit: "명" },
+  { key: "p30", cat: 2, icon: "🌈", name: "파트너 컬렉터", desc: "서로 다른 파트너 30명과 경기", target: 30, unit: "명" },
+  { key: "o10", cat: 2, icon: "🧑‍🤝‍🧑", name: "인맥왕", desc: "서로 다른 상대 10명과 경기", target: 10, unit: "명" },
+  { key: "o30", cat: 2, icon: "🌍", name: "만남의 달인", desc: "서로 다른 상대 30명과 경기", target: 30, unit: "명" },
+  { key: "sp10", cat: 2, icon: "👯", name: "환상의 복식조", desc: "동일 파트너와 누적 10게임", target: 10, unit: "게임" },
+  { key: "rv10", cat: 2, icon: "⚔️", name: "라이벌 탄생", desc: "동일 상대와 누적 10게임", target: 10, unit: "게임" },
+  { key: "w10", cat: 3, icon: "🏅", name: "승리의 시작", desc: "누적 10승", target: 10, unit: "승" },
+  { key: "w50", cat: 3, icon: "🥇", name: "승리 수집가", desc: "누적 50승", target: 50, unit: "승" },
+  { key: "u5", cat: 3, icon: "🛡️", name: "무패의 하루", desc: "하루 5게임 이상 참여, 그날 모든 경기 승리", target: 5, unit: "게임" },
+  { key: "red5", cat: 4, icon: "🔴", name: "홍팀의 영광", desc: "홍팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
+  { key: "blue5", cat: 4, icon: "🔵", name: "청팀의 영광", desc: "청팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
+  { key: "soc10", cat: 4, icon: "🎉", name: "친목의 달인", desc: "공식 친목 활동 누적 10회 참석", target: 10, unit: "회" },
 ];
-const BADGE_TIERS = [
-  { name: "브론즈", color: "#B87333", soft: "#FBF0E6", ring: "#E6BD97" },
-  { name: "실버", color: "#6F7C8E", soft: "#F1F4F8", ring: "#C5CDD8" },
-  { name: "골드", color: "#B98300", soft: "#FFF7DB", ring: "#F2CF66" },
-  { name: "다이아", color: "#2B63D9", soft: "#EAF1FF", ring: "#9CBBFA" },
+const BADGE_CATS = ["출석 · 꾸준함", "게임 · 활동량", "파트너 · 상대", "승리", "특별 · 친목"];
+// 🐥 회원 등급: 획득한 뱃지 개수로만 결정 (승리·실력·급수 무관). 캐릭터는 기존 병아리 이미지의 파란 포인트 색만 바꿔요.
+const TIER_DEFS = [
+  { key: "bronze", name: "브론즈", min: 0, max: 4, color: "#A9784F", soft: "#FBF1EA", ring: "#E2BFA3", p: { h: 27, s: 0.46, k: 0.93 } },
+  { key: "silver", name: "실버", min: 5, max: 9, color: "#7D889B", soft: "#F3F5F9", ring: "#CBD2DE", p: { h: 215, s: 0.07, k: 0.97 } },
+  { key: "gold", name: "골드", min: 10, max: 14, color: "#B8913A", soft: "#FFF8E6", ring: "#EBD08A", p: { h: 42, s: 0.5, k: 1.02 } },
+  { key: "diamond", name: "다이아", min: 15, max: 20, color: "#2B63D9", soft: "#EAF1FF", ring: "#A9C4F8", p: null },
 ];
+function tierIdxFor(n) { return n >= 15 ? 3 : n >= 10 ? 2 : n >= 5 ? 1 : 0; }
+const _tierImgCache = {};
+function recolorChickCanvas(img, p) {
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const x = c.getContext("2d");
+  x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height), a = d.data;
+  const hue = p.h / 360;
+  const hsv2rgb = (h, s, v) => { const i = Math.floor(h * 6), f = h * 6 - i, p1 = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s); const m = [[v, t, p1], [q, v, p1], [p1, v, t], [p1, q, v], [t, p1, v], [v, p1, q]][i % 6]; return m; };
+  for (let i = 0; i < a.length; i += 4) {
+    if (a[i + 3] < 10) continue;
+    const r = a[i] / 255, g = a[i + 1] / 255, b = a[i + 2] / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), dd = mx - mn;
+    if (dd < 1e-6) continue;
+    const s = dd / mx, v = mx;
+    let h;
+    if (mx === r) h = (((g - b) / dd) % 6 + 6) % 6; else if (mx === g) h = (b - r) / dd + 2; else h = (r - g) / dd + 4;
+    h *= 60;
+    // 파란 포인트(머리 솜털·머리띠·가방·망토·라켓)만 바꾸고, 크림색 몸통·눈·외곽선·부리·볼터치는 그대로 둬요
+    if (h >= 185 && h <= 262 && s > 0.16 && v > 0.5) {
+      const ns = Math.min(1, p.s * Math.min(1.5, Math.max(0.55, s / 0.45)));
+      const nv = Math.min(1, v * p.k);
+      const rgb = hsv2rgb(hue, ns, nv);
+      a[i] = Math.round(rgb[0] * 255); a[i + 1] = Math.round(rgb[1] * 255); a[i + 2] = Math.round(rgb[2] * 255);
+    }
+  }
+  x.putImageData(d, 0, 0);
+  return c.toDataURL("image/png");
+}
+function TierChick({ tier, size = 72, ring = true }) {
+  const td = TIER_DEFS[tier] || TIER_DEFS[0];
+  const [src, setSrc] = useState(_tierImgCache[td.key] || "");
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    if (_tierImgCache[td.key]) { setSrc(_tierImgCache[td.key]); return; }
+    let dead = false;
+    const cands = ["./img/wcb-chick-2.png", "./wcb-chick-2.png"];
+    const tryLoad = (i) => {
+      if (i >= cands.length) { if (!dead) setBad(true); return; }
+      const im = new Image();
+      im.onload = () => {
+        let out = cands[i];
+        if (td.p) { try { out = recolorChickCanvas(im, td.p); } catch (e) { out = cands[i]; } }
+        _tierImgCache[td.key] = out;
+        if (!dead) setSrc(out);
+      };
+      im.onerror = () => tryLoad(i + 1);
+      im.src = cands[i];
+    };
+    tryLoad(0);
+    return () => { dead = true; };
+  }, [td.key]);
+  return (
+    <div style={{ width: size, height: size, borderRadius: "50%", backgroundColor: td.soft, border: ring ? "3px solid " + td.ring : "none", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden" }}>
+      {src && !bad ? <img src={src} alt={td.name} style={{ width: "86%", height: "86%", objectFit: "contain" }} /> : <span style={{ fontSize: size * 0.5 }}>🐥</span>}
+    </div>
+  );
+}
+function TierCard({ count }) {
+  const ti = tierIdxFor(count), td = TIER_DEFS[ti], nx = TIER_DEFS[ti + 1];
+  const total = BADGE_META.length;
+  const pct = Math.round((count / total) * 100);
+  const NAVY = "#1B2B5A";
+  const toNext = nx ? nx.min - count : 0;
+  const segPct = nx ? Math.round(((count - td.min) / (nx.min - td.min)) * 100) : pct;
+  return (
+    <div className="bc-card p-5">
+      <div className="flex items-center gap-4">
+        <TierChick tier={ti} size={84} />
+        <div className="min-w-0">
+          <p className="text-[13px] text-stone-400">현재 등급</p>
+          <span className="inline-block rounded-full px-4 py-1 text-[18px] font-black" style={{ backgroundColor: td.soft, color: td.color, border: "1.5px solid " + td.ring }}>{td.name}</span>
+          <p className="text-[14px] mt-1.5" style={{ color: NAVY }}>뱃지 <b className="text-[18px]">{count}</b> / {total}개 · 달성률 {pct}%</p>
+        </div>
+      </div>
+      <div className="mt-4">
+        <div className="h-3 rounded-full overflow-hidden" style={{ backgroundColor: "#EEF1F8" }}>
+          <div style={{ width: segPct + "%", height: "100%", backgroundColor: td.color, opacity: 0.85, borderRadius: 999 }} />
+        </div>
+        <p className="text-[14px] font-bold mt-2" style={{ color: nx ? NAVY : td.color }}>{nx ? `다음 등급: ${nx.name} · ${toNext}개 남았어요` : `최고 등급 달성! 전체 뱃지 수집 ${pct}%`}</p>
+      </div>
+      <div className="grid grid-cols-4 gap-2 mt-4">
+        {TIER_DEFS.map((t, i) => (
+          <div key={t.key} className="rounded-2xl py-2 text-center" style={{ backgroundColor: i === ti ? t.soft : "#F8F9FC", border: "1.5px solid " + (i === ti ? t.ring : "transparent"), opacity: i === ti ? 1 : 0.75 }}>
+            <div className="flex justify-center"><TierChick tier={i} size={46} ring={false} /></div>
+            <p className="text-[13px] font-black mt-1" style={{ color: t.color }}>{t.name}</p>
+            <p className="text-[13px] text-stone-400">{t.min}~{t.max}개</p>
+          </div>
+        ))}
+      </div>
+      <p className="text-[13px] text-stone-400 mt-3">등급은 뱃지 개수로만 정해져요. 참가비·매칭 같은 혜택은 없고, 활동을 기념하는 표시예요.</p>
+    </div>
+  );
+}
 function BadgeBoard({ stat, att, soc, storeKey, ready }) {
   const [pop, setPop] = useState([]);
+  const [tierPop, setTierPop] = useState(-1);
   const doneKeys = BADGE_META.filter((b) => stat[b.key] && stat[b.key].done).map((b) => b.key);
   const sig = doneKeys.join(",");
+  const tierNow = tierIdxFor(doneKeys.length);
   useEffect(() => {
     if (!ready || !storeKey) return;
     try {
       const raw = localStorage.getItem(storeKey);
-      if (raw === null) { localStorage.setItem(storeKey, JSON.stringify(doneKeys)); setPop([]); return; }
-      const seen = JSON.parse(raw) || [];
-      setPop(doneKeys.filter((k) => !seen.includes(k)));
+      if (raw === null) { localStorage.setItem(storeKey, JSON.stringify(doneKeys)); setPop([]); }
+      else { const seen = JSON.parse(raw) || []; setPop(doneKeys.filter((k) => !seen.includes(k))); }
+      const tr = localStorage.getItem(storeKey + "_tier");
+      if (tr === null) { localStorage.setItem(storeKey + "_tier", String(tierNow)); }
+      else if (tierNow > Number(tr)) setTierPop(tierNow);
+      else if (tierNow < Number(tr)) localStorage.setItem(storeKey + "_tier", String(tierNow));
     } catch (e) { setPop([]); }
   }, [storeKey, sig, ready]);
   function closePop() {
     try { const seen = JSON.parse(localStorage.getItem(storeKey) || "[]"); localStorage.setItem(storeKey, JSON.stringify([...new Set([...seen, pop[0]])])); } catch (e) {}
     setPop(pop.slice(1));
   }
+  function closeTier() { try { localStorage.setItem(storeKey + "_tier", String(tierNow)); } catch (e) {} setTierPop(-1); }
   const NAVY = "#1B2B5A";
   const socCur = Math.min(soc || 0, 10);
-  const total = doneKeys.length;
   const fresh = pop.length ? BADGE_META.find((b) => b.key === pop[0]) : null;
   const freshStat = fresh ? stat[fresh.key] : null;
   return (
     <div className="space-y-3">
-      <style>{`@keyframes bdPop{0%{transform:scale(.2) rotate(-14deg);opacity:0}55%{transform:scale(1.18) rotate(5deg);opacity:1}100%{transform:scale(1) rotate(0)}}@keyframes bdFloat{0%{transform:translateY(20px) scale(.6);opacity:0}20%{opacity:1}100%{transform:translateY(-150px) scale(1.1);opacity:0}}`}</style>
+      <style>{`@keyframes bdPop{0%{transform:scale(.5);opacity:0}60%{transform:scale(1.06);opacity:1}100%{transform:scale(1)}}@keyframes bdFade{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:none}}`}</style>
+      <TierCard count={doneKeys.length} />
       <div className="bc-card p-5">
-        <div className="flex items-baseline justify-between">
-          <p className="text-[16px] font-black" style={{ color: NAVY }}>🏅 뱃지</p>
-          <p className="text-[15px] font-black" style={{ color: "#2B63D9" }}>{total}<span className="text-[13px] font-semibold text-stone-400"> / {BADGE_META.length}개</span></p>
-        </div>
+        <p className="text-[16px] font-black" style={{ color: NAVY }}>🏅 참석 기록</p>
         <div className="grid grid-cols-2 gap-2 mt-3">
-          {[["운동 참석", `${att || 0}회`, "#2B63D9"], ["친목 참석", `${soc || 0}회`, "#C26A8A"], ["친목의 달인", `${socCur}/10회`, NAVY], ["남은 횟수", socCur >= 10 ? "달성!" : `${10 - socCur}회`, "#6F7C8E"]].map(([l, v, c]) => (
+          {[["운동 참석", `${att || 0}회`, "#2B63D9"], ["친목 참석", `${soc || 0}회`, "#B5688A"], ["친목의 달인", `${socCur}/10회 달성`, NAVY], ["다음 뱃지까지", socCur >= 10 ? "달성!" : `${10 - socCur}회 남음`, "#6F7C8E"]].map(([l, v, c]) => (
             <div key={l} className="rounded-2xl px-3 py-2.5" style={{ backgroundColor: "#F6F9FF" }}>
               <p className="text-[13px] text-stone-500">{l}</p>
-              <p className="text-[20px] leading-tight font-black" style={{ color: c }}>{v}</p>
+              <p className="text-[18px] leading-tight font-black" style={{ color: c }}>{v}</p>
             </div>
           ))}
         </div>
         <p className="text-[13px] text-stone-400 mt-2">친목 참석은 운동 참석 횟수에 합산되지 않아요.</p>
       </div>
-      {BADGE_TIERS.map((tr, ti) => {
-        const list = BADGE_META.filter((b) => b.tier === ti);
+      {BADGE_CATS.map((cn, ci) => {
+        const list = BADGE_META.filter((b) => b.cat === ci);
         const n = list.filter((b) => stat[b.key] && stat[b.key].done).length;
         return (
-          <div key={tr.name} className="bc-card p-4">
+          <div key={cn} className="bc-card p-4">
             <div className="flex items-center justify-between mb-3">
-              <p className="text-[15px] font-black" style={{ color: tr.color }}>● {tr.name}</p>
+              <p className="text-[15px] font-black" style={{ color: NAVY }}>{cn}</p>
               <p className="text-[13px] font-bold text-stone-400">{n}/{list.length}</p>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
@@ -578,17 +680,17 @@ function BadgeBoard({ stat, att, soc, storeKey, ready }) {
                 const cur = Math.min(s.cur || 0, b.target);
                 const pct = Math.round((cur / b.target) * 100);
                 return (
-                  <div key={b.key} className="rounded-2xl p-3" style={on ? { backgroundColor: tr.soft, border: "2px solid " + tr.ring } : { backgroundColor: "#F3F4F6", border: "2px solid transparent" }}>
+                  <div key={b.key} className="rounded-2xl p-3" style={on ? { backgroundColor: "#EEF4FF", border: "2px solid #B9CEF7" } : { backgroundColor: "#F3F4F6", border: "2px solid transparent" }}>
                     <div className="flex items-center gap-2">
                       <div style={{ width: 42, height: 42, borderRadius: 14, background: on ? "#fff" : "#E5E7EB", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, flexShrink: 0, filter: on ? "none" : "grayscale(1) brightness(0.6)", opacity: on ? 1 : 0.5 }}>{b.icon}</div>
                       <p className="text-[14px] font-black leading-tight" style={{ color: on ? NAVY : "#9CA3AF" }}>{b.name}</p>
                     </div>
                     <p className="text-[13px] leading-snug mt-2" style={{ color: on ? "#4A5878" : "#9CA3AF" }}>{b.desc}</p>
                     <div className="mt-2 h-2 rounded-full overflow-hidden" style={{ backgroundColor: on ? "#fff" : "#E5E7EB" }}>
-                      <div style={{ width: pct + "%", height: "100%", backgroundColor: on ? tr.color : "#B6C2DB", borderRadius: 999 }} />
+                      <div style={{ width: pct + "%", height: "100%", backgroundColor: on ? "#2B63D9" : "#B6C2DB", borderRadius: 999 }} />
                     </div>
                     {on ? (
-                      <p className="text-[13px] font-bold mt-1.5" style={{ color: tr.color }}>✓ 획득{s.date && s.date !== "-" ? " · " + String(s.date).slice(5).replace("-", "/") : ""}</p>
+                      <p className="text-[13px] font-bold mt-1.5" style={{ color: "#2B63D9" }}>✓ 획득{s.date && s.date !== "-" ? " · " + String(s.date).slice(5).replace("-", "/") : ""}</p>
                     ) : (
                       <p className="text-[13px] mt-1.5" style={{ color: "#6B7280" }}><b>{cur}/{b.target}{b.unit}</b> ({b.target - cur}{b.unit} 남음)</p>
                     )}
@@ -600,15 +702,24 @@ function BadgeBoard({ stat, att, soc, storeKey, ready }) {
         );
       })}
       {fresh && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center px-8" style={{ backgroundColor: "rgba(27,43,90,.55)" }} onClick={closePop}>
-          <div className="relative w-full max-w-xs rounded-[32px] bg-white text-center px-6 py-8" style={{ animation: "bdPop .6s ease-out both" }} onClick={(e) => e.stopPropagation()}>
-            {["✨", "🎉", "⭐", "✨", "🎊", "⭐"].map((e, i) => (<span key={i} style={{ position: "absolute", left: 10 + i * 16 + "%", bottom: 24, fontSize: 20, animation: `bdFloat ${1.6 + (i % 3) * 0.4}s ease-out ${i * 0.12}s infinite` }}>{e}</span>))}
+        <div className="fixed inset-0 z-[120] flex items-center justify-center px-8" style={{ backgroundColor: "rgba(27,43,90,.45)" }} onClick={closePop}>
+          <div className="w-full max-w-xs rounded-[32px] bg-white text-center px-6 py-8" style={{ animation: "bdPop .45s ease-out both" }} onClick={(e) => e.stopPropagation()}>
             <p className="text-[14px] font-bold" style={{ color: "#2B63D9" }}>새 뱃지를 얻었어요!</p>
-            <div style={{ fontSize: 72, lineHeight: 1.2, margin: "10px 0" }}>{fresh.icon}</div>
+            <div style={{ fontSize: 68, lineHeight: 1.2, margin: "10px 0" }}>{fresh.icon}</div>
             <p className="text-[22px] font-black" style={{ color: NAVY }}>{fresh.name}</p>
             <p className="text-[14px] mt-1" style={{ color: "#4A5878" }}>{fresh.desc}</p>
             {freshStat && freshStat.date && freshStat.date !== "-" && <p className="text-[13px] text-stone-400 mt-2">획득일 {freshStat.date}</p>}
             <button onClick={closePop} className="mt-5 w-full rounded-full py-3 text-[15px] font-black text-white" style={{ background: "linear-gradient(90deg,#2B63D9,#4F86F0)" }}>{pop.length > 1 ? `확인 (${pop.length - 1}개 더 있어요)` : "확인"}</button>
+          </div>
+        </div>
+      )}
+      {!fresh && tierPop >= 0 && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center px-8" style={{ backgroundColor: "rgba(27,43,90,.4)" }} onClick={closeTier}>
+          <div className="w-full max-w-xs rounded-[32px] bg-white text-center px-6 py-8" style={{ animation: "bdFade .6s ease-out both", border: "2px solid " + TIER_DEFS[tierPop].ring }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-center" style={{ animation: "bdPop .6s ease-out both" }}><TierChick tier={tierPop} size={tierPop === 3 ? 132 : 116} /></div>
+            <p className="text-[24px] font-black mt-4" style={{ color: TIER_DEFS[tierPop].color }}>{TIER_DEFS[tierPop].name} 등급 달성!</p>
+            <p className="text-[14px] mt-1" style={{ color: "#4A5878" }}>획득 뱃지 {doneKeys.length}개{tierPop === 3 ? " · 최고 등급이에요" : ""}</p>
+            <button onClick={closeTier} className="mt-5 w-full rounded-full py-3 text-[15px] font-black text-white" style={{ backgroundColor: TIER_DEFS[tierPop].color }}>확인</button>
           </div>
         </div>
       )}
@@ -658,7 +769,7 @@ function ProfileTab({ data, q }) {
       <div className="bc-card p-4">
         <div className="flex items-center gap-4">
           <div style={{ width: 118, height: 118, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 28, background: "linear-gradient(160deg,#EAF1FF,#F7FAFF)" }}><ChickImg n={ci + 1} size={104} /></div>
-          <div className="min-w-0 flex-1"><p className="text-[11px] font-bold text-stone-400">{ci + 1}단계</p><p className="text-lg font-black" style={{ color: "var(--bc-navy)" }}>{stage.name}</p><p className="text-[11px] text-stone-500 leading-snug">{stage.tag}</p></div>
+          <div className="min-w-0 flex-1"><p className="text-[11px] font-bold text-stone-400">{ci + 1}단계</p><p className="text-lg font-black" style={{ color: "var(--bc-navy)" }}>{stage.name}</p><p className="text-[11px] text-stone-500 leading-snug">{stage.tag}</p>{p.bd && (() => { const nd = Object.values(p.bd).filter((x) => x[1]).length; const t = TIER_DEFS[tierIdxFor(nd)]; return <span className="inline-flex items-center gap-1.5 mt-2 rounded-full px-2.5 py-1 text-[13px] font-black" style={{ backgroundColor: t.soft, color: t.color, border: "1.5px solid " + t.ring }}>{t.name} 등급 · 뱃지 {nd}/20</span>; })()}</div>
         </div>
         <div className="mt-3">
           <div className="flex justify-between text-[11px] font-bold" style={{ color: "var(--bc-blue)" }}><span>경험치 {p.xp} XP</span><span>{next ? `다음 단계까지 ${next.xp - p.xp} XP` : "최고 단계예요!"}</span></div>
