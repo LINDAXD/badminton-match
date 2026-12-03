@@ -411,7 +411,7 @@ function MemberDetail({ m, data, onClose, onSetBase }) {
                   </div>
                 )}
               </div>
-              <p className="text-[13px] text-stone-400 text-center">※ 최근 경기 기록(최대 150경기) 기준이에요. (화면 v12-3)</p>
+              <p className="text-[13px] text-stone-400 text-center">※ 최근 경기 기록(최대 150경기) 기준이에요. (화면 v13 · 뱃지20·단계병아리)</p>
             </>
           )}
           {m.prof && m.prof.bd && <BadgeBoard stat={badgeStatFromProf(m.prof)} att={m.prof.ex || 0} soc={m.prof.so || 0} storeKey={"bm_bdseen_" + m.name} ready={true} stage={stageIdx + 1} />}
@@ -555,6 +555,30 @@ function recolorChickCanvas(img, p) {
   }
   x.putImageData(d, 0, 0);
   return c.toDataURL("image/png");
+}
+// 성장 단계 병아리(1~5단계) 중 하나를 뱃지 등급 색으로: 파란 포인트만 바꾸고 나머지는 원본 그대로 (다이아는 원본)
+function StageChickImg({ n, tier, size }) {
+  const td = TIER_DEFS[tier] || TIER_DEFS[0];
+  const ck = n + ":" + td.key;
+  const [src, setSrc] = useState(td.p ? (_tierImgCache[ck] || "") : "");
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    if (!td.p) { setSrc(""); return; }
+    if (_tierImgCache[ck]) { setSrc(_tierImgCache[ck]); return; }
+    let dead = false;
+    const cands = [`./img/wcb-chick-${n}.png`, `./wcb-chick-${n}.png`];
+    const tryLoad = (i) => {
+      if (i >= cands.length) { if (!dead) setBad(true); return; }
+      const im = new Image();
+      im.onload = () => { let out = cands[i]; try { out = recolorChickCanvas(im, td.p); } catch (e) {} _tierImgCache[ck] = out; if (!dead) setSrc(out); };
+      im.onerror = () => tryLoad(i + 1);
+      im.src = cands[i];
+    };
+    tryLoad(0);
+    return () => { dead = true; };
+  }, [ck]);
+  if (!td.p || bad || !src) return <ChickImg n={n} size={size} />;
+  return <img src={src} alt="" draggable="false" style={{ height: size, width: "auto", maxWidth: "100%", objectFit: "contain" }} />;
 }
 function TierChick({ tier, size = 72, ring = true, n = 2 }) {
   const td = TIER_DEFS[tier] || TIER_DEFS[0];
@@ -769,7 +793,7 @@ function ProfileTab({ data, q }) {
       {picker}
       <div className="bc-card p-4">
         <div className="flex items-center gap-4">
-          <div style={{ width: 118, height: 118, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 28, background: "linear-gradient(160deg,#EAF1FF,#F7FAFF)" }}><ChickImg n={ci + 1} size={104} /></div>
+          <div style={{ width: 118, height: 118, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 28, background: "linear-gradient(160deg,#EAF1FF,#F7FAFF)" }}><StageChickImg n={ci + 1} tier={p.bd ? tierIdxFor(Object.values(p.bd).filter((x) => x[1]).length) : 0} size={104} /></div>
           <div className="min-w-0 flex-1"><p className="text-[11px] font-bold text-stone-400">{ci + 1}단계</p><p className="text-lg font-black" style={{ color: "var(--bc-navy)" }}>{stage.name}</p><p className="text-[11px] text-stone-500 leading-snug">{stage.tag}</p>{p.bd && (() => { const nd = Object.values(p.bd).filter((x) => x[1]).length; const t = TIER_DEFS[tierIdxFor(nd)]; return <span className="inline-flex items-center gap-1.5 mt-2 rounded-full px-2.5 py-1 text-[13px] font-black" style={{ backgroundColor: t.soft, color: t.color, border: "1.5px solid " + t.ring }}>{t.name} 등급 · 뱃지 {nd}/20</span>; })()}</div>
         </div>
         <div className="mt-3">
