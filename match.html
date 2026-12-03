@@ -520,20 +520,20 @@ const BADGE_META = [
   { key: "g50", cat: 1, icon: "🎖️", name: "백전노장", desc: "누적 게임 50게임", target: 50, unit: "게임" },
   { key: "g100", cat: 1, icon: "🏆", name: "게임 마스터", desc: "누적 게임 100게임", target: 100, unit: "게임" },
   { key: "d10", cat: 1, icon: "🔥", name: "불꽃 투혼", desc: "하루 10게임 참여", target: 10, unit: "게임" },
+  { key: "u5", cat: 1, icon: "🛡️", name: "무패의 하루", desc: "하루 5게임 이상 참여, 그날 모든 경기 승리", target: 5, unit: "게임" },
   { key: "p10", cat: 2, icon: "🤝", name: "파트너 수집가", desc: "서로 다른 파트너 10명과 경기", target: 10, unit: "명" },
   { key: "p30", cat: 2, icon: "🌈", name: "파트너 컬렉터", desc: "서로 다른 파트너 30명과 경기", target: 30, unit: "명" },
   { key: "o10", cat: 2, icon: "🧑‍🤝‍🧑", name: "인맥왕", desc: "서로 다른 상대 10명과 경기", target: 10, unit: "명" },
   { key: "o30", cat: 2, icon: "🌍", name: "만남의 달인", desc: "서로 다른 상대 30명과 경기", target: 30, unit: "명" },
   { key: "sp10", cat: 2, icon: "👯", name: "환상의 복식조", desc: "동일 파트너와 누적 10게임", target: 10, unit: "게임" },
   { key: "rv10", cat: 2, icon: "⚔️", name: "라이벌 탄생", desc: "동일 상대와 누적 10게임", target: 10, unit: "게임" },
-  { key: "w10", cat: 3, icon: "🏅", name: "승리의 시작", desc: "누적 10승", target: 10, unit: "승" },
-  { key: "w50", cat: 3, icon: "🥇", name: "승리 수집가", desc: "누적 50승", target: 50, unit: "승" },
-  { key: "u5", cat: 3, icon: "🛡️", name: "무패의 하루", desc: "하루 5게임 이상 참여, 그날 모든 경기 승리", target: 5, unit: "게임" },
-  { key: "red5", cat: 4, icon: "🔴", name: "홍팀의 영광", desc: "홍팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
-  { key: "blue5", cat: 4, icon: "🔵", name: "청팀의 영광", desc: "청팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
-  { key: "soc10", cat: 4, icon: "🎉", name: "친목의 달인", desc: "공식 친목 활동 누적 10회 참석", target: 10, unit: "회" },
+  { key: "ch10", cat: 3, icon: "🧗", name: "도전의 조합", desc: "기본 점수 ±150 이상 차이 나는 회원과 같은 팀으로 10게임", target: 10, unit: "게임" },
+  { key: "ch20", cat: 3, icon: "🚀", name: "한계를 넘어서", desc: "기본 점수 ±150 이상 차이 나는 회원과 같은 팀으로 20게임", target: 20, unit: "게임" },
+  { key: "rp5", cat: 3, icon: "🔴", name: "홍팀의 영광", desc: "홍팀 이벤트 참석 5회", target: 5, unit: "회" },
+  { key: "bp5", cat: 3, icon: "🔵", name: "청팀의 영광", desc: "청팀 이벤트 참석 5회", target: 5, unit: "회" },
+  { key: "soc5", cat: 3, icon: "🎉", name: "친목의 달인", desc: "공식 친목 활동 누적 5회 참석", target: 5, unit: "회" },
 ];
-const BADGE_CATS = ["출석 · 꾸준함", "게임 · 활동량", "파트너 · 상대", "승리", "특별 · 친목"];
+const BADGE_CATS = ["출석 · 꾸준함", "게임 · 활동량", "파트너 · 상대", "특별 미션"];
 // 🐥 회원 등급: 획득한 뱃지 개수로만 결정 (승리·실력·급수 무관). 캐릭터는 기존 병아리 이미지의 파란 포인트 색만 바꿔요.
 const TIER_DEFS = [
   { key: "bronze", name: "브론즈", min: 0, max: 4, color: "#A9784F", soft: "#FBF1EA", ring: "#E2BFA3", p: { h: 27, s: 0.46, k: 0.93 } },
@@ -685,7 +685,7 @@ function BadgeBoard({ stat, att, soc, storeKey, ready, stage = 2 }) {
   }
   function closeTier() { try { localStorage.setItem(storeKey + "_tier", String(tierNow)); } catch (e) {} setTierPop(-1); }
   const NAVY = "#1B2B5A";
-  const socCur = Math.min(soc || 0, 10);
+  const socCur = Math.min(soc || 0, 5);
   const fresh = pop.length ? BADGE_META.find((b) => b.key === pop[0]) : null;
   const freshStat = fresh ? stat[fresh.key] : null;
   return (
@@ -695,7 +695,7 @@ function BadgeBoard({ stat, att, soc, storeKey, ready, stage = 2 }) {
       <div className="bc-card p-5">
         <p className="text-[16px] font-black" style={{ color: NAVY }}>🏅 참석 기록</p>
         <div className="grid grid-cols-2 gap-2 mt-3">
-          {[["운동 참석", `${att || 0}회`, "#2B63D9"], ["친목 참석", `${soc || 0}회`, "#B5688A"], ["친목의 달인", `${socCur}/10회 달성`, NAVY], ["다음 뱃지까지", socCur >= 10 ? "달성!" : `${10 - socCur}회 남음`, "#6F7C8E"]].map(([l, v, c]) => (
+          {[["운동 참석", `${att || 0}회`, "#2B63D9"], ["친목 참석", `${soc || 0}회`, "#B5688A"], ["친목의 달인", `${socCur}/5회 달성`, NAVY], ["다음 뱃지까지", socCur >= 5 ? "달성!" : `${5 - socCur}회 남음`, "#6F7C8E"]].map(([l, v, c]) => (
             <div key={l} className="rounded-2xl px-3 py-2.5" style={{ backgroundColor: "#F6F9FF" }}>
               <p className="text-[13px] text-stone-500">{l}</p>
               <p className="text-[18px] leading-tight font-black" style={{ color: c }}>{v}</p>
@@ -841,16 +841,24 @@ function badgeStatusFor(ctx, id) {
   out.sp10 = { cur: sp, date: spDate };
   out.rv10 = { cur: rv, date: rvDate };
   // ④ 승리
-  out.w10 = { cur: wDates.length, date: nth(wDates, 10) };
-  out.w50 = { cur: wDates.length, date: nth(wDates, 50) };
+  // 기본 점수 1,000에서 ±150 이상 차이 나는 회원(경기 당시 점수)과 같은 팀으로 한 게임 수
+  const chD = [];
+  asc.forEach((h) => {
+    const inA = (h.teamA || []).some((p) => p.id === id);
+    const mine = (inA ? h.teamA : h.teamB) || [];
+    const ok = mine.some((p) => { if (p.id === id) return false; const d = h.skillDeltas && h.skillDeltas[p.id]; const b = d ? Number(d.before) : NaN; return !isNaN(b) && (b >= 1150 || b <= 850); });
+    if (ok) chD.push(h.date);
+  });
+  out.ch10 = { cur: chD.length, date: nth(chD, 10) };
+  out.ch20 = { cur: chD.length, date: nth(chD, 20) };
   // ⑤ 홍팀·청팀 공식 이벤트(팀 대항전) 승리 / 공식 친목 참석(같은 날은 1회)
-  const evW = (ctx.eventWins || []).filter((w) => (w.ids || []).includes(id));
-  const redD = evW.filter((w) => w.side === "R").map((w) => w.date || "").sort();
-  const blueD = evW.filter((w) => w.side === "B").map((w) => w.date || "").sort();
-  out.red5 = { cur: redD.length, date: nth(redD, 5) };
-  out.blue5 = { cur: blueD.length, date: nth(blueD, 5) };
+  const evP = (ctx.eventParts || []).filter((w) => w && w.date && (w.ids || []).includes(id));
+  const redD = [...new Set(evP.filter((w) => w.side === "R").map((w) => w.date))].sort();
+  const blueD = [...new Set(evP.filter((w) => w.side === "B").map((w) => w.date))].sort();
+  out.rp5 = { cur: redD.length, date: nth(redD, 5) };
+  out.bp5 = { cur: blueD.length, date: nth(blueD, 5) };
   const socD = [...new Set((ctx.social || []).filter((e) => e && e.date && (e.attendees || []).includes(id)).map((e) => e.date))].sort();
-  out.soc10 = { cur: socD.length, date: nth(socD, 10) };
+  out.soc5 = { cur: socD.length, date: nth(socD, 5) };
   return { out, attDays: days.length, socCount: socD.length };
 }
 // 계산 결과 + 이미 지급된 뱃지(영구 보유)를 합쳐요
@@ -1124,20 +1132,24 @@ function EventPanel({ players, skillOf, adminOn, today, back }) {
   }
   async function endEvent() {
     if (!adminOn) return;
-    if (!window.confirm("대항전을 끝낼까요?\n점수가 입력된 경기의 승리는 홍팀/청팀의 영광 뱃지 기록으로 보관돼요. (대항전 화면의 경기 기록은 지워져요)")) return;
+    if (!window.confirm("대항전을 끝낼까요?\n점수가 입력된 경기가 있으면 홍팀/청팀의 영광 뱃지용 참석 기록으로 보관돼요. (대항전 화면의 경기 기록은 지워져요)")) return;
     try {
       const snap = await eventRef().get();
       const cur = snap.data();
       const add = ((cur && cur.games) || []).filter((g) => g.sr != null && g.sb != null && Number(g.sr) !== Number(g.sb)).map((g) => { const side = Number(g.sr) > Number(g.sb) ? "R" : "B"; return { gid: g.id, date: cur.date || today, side, ids: (side === "R" ? g.r : g.b).map((p) => p.id) }; });
-      if (add.length) {
+      // 참석 기록: 점수가 입력된 경기가 1경기 이상 있었던 대항전의 홍팀·청팀 명단
+      const played = ((cur && cur.games) || []).some((g) => g.sr != null && g.sb != null);
+      const partsAdd = played && cur && cur.teams ? [["R", cur.teams.R], ["B", cur.teams.B]].map(([side, arr]) => ({ date: cur.date || today, side, ids: (arr || []).map((p) => p.id) })) : [];
+      if (add.length || partsAdd.length) {
         await window.db.runTransaction(async (tx) => {
           const sn = await tx.get(colDoc("eventlog"));
           const items = (sn.data() && sn.data().items) || [];
+          const parts = (sn.data() && sn.data().parts) || [];
           const have = new Set(items.map((x) => x.gid));
-          tx.set(colDoc("eventlog"), { items: [...items, ...add.filter((a) => !have.has(a.gid))] });
+          tx.set(colDoc("eventlog"), { items: [...items, ...add.filter((a) => !have.has(a.gid))], parts: [...parts, ...partsAdd] });
         });
       }
-    } catch (e) { window.alert("대항전 승리 기록을 보관하지 못했어요. 인터넷을 확인하고 다시 눌러주세요."); return; }
+    } catch (e) { window.alert("대항전 참석 기록을 보관하지 못했어요. 인터넷을 확인하고 다시 눌러주세요."); return; }
     try { await eventRef().delete(); } catch (e) { try { await eventRef().set({}); } catch (e2) {} }
   }
   async function addGame() {
@@ -2047,6 +2059,7 @@ function App() {
   const [checkinlog, setCheckinlog] = useState([]);
   // 🏅 뱃지용 기록: 대항전 승리 보관 / 친목 일정(운영진 등록) / 지급된 뱃지(영구) / 진행 중인 대항전
   const [eventLog, setEventLog] = useState([]);
+  const [eventParts, setEventParts] = useState([]);
   const [socialEvents, setSocialEvents] = useState([]);
   const [awards, setAwards] = useState({});
   const [awardsReady, setAwardsReady] = useState(false);
@@ -2054,7 +2067,7 @@ function App() {
   useEffect(() => {
     const subs = [];
     const sub = (n, fn, err) => { try { subs.push(colDoc(n).onSnapshot((sn) => fn(sn.data() || null), err || (() => {}))); } catch (e) {} };
-    sub("eventlog", (d) => setEventLog(d && d.items ? d.items : []));
+    sub("eventlog", (d) => { setEventLog(d && d.items ? d.items : []); setEventParts(d && d.parts ? d.parts : []); });
     sub("socialevents", (d) => setSocialEvents(d && d.items ? d.items : []));
     sub("badgeawards", (d) => { setAwards(d && d.data ? d.data : {}); setAwardsReady(true); }, () => setAwardsReady(true));
     sub("event", (d) => setLiveEvent(d && d.teams ? d : null));
@@ -2070,7 +2083,12 @@ function App() {
     });
     return out;
   }, [eventLog, liveEvent]);
-  const badgeCtx = React.useMemo(() => ({ history: matchhistory, checkinlog, eventWins: eventWinList, social: socialEvents, today: todayStr() }), [matchhistory, checkinlog, eventWinList, socialEvents]);
+  const allEventParts = React.useMemo(() => {
+    const out = [...(eventParts || [])];
+    if (liveEvent && liveEvent.teams && (liveEvent.games || []).some((g) => g.sr != null && g.sb != null)) ["R", "B"].forEach((side) => out.push({ date: liveEvent.date || "", side, ids: (liveEvent.teams[side] || []).map((p) => p.id) }));
+    return out;
+  }, [eventParts, liveEvent]);
+  const badgeCtx = React.useMemo(() => ({ history: matchhistory, checkinlog, eventParts: allEventParts, social: socialEvents, today: todayStr() }), [matchhistory, checkinlog, allEventParts, socialEvents]);
   const [attDataReady, setAttDataReady] = useState({ schedule: false, checkin: false }); // 일정·체크인 데이터가 둘 다 도착하기 전에는 참석자를 계산하지 않아요
   const [matchMode, setMatchMode] = useState("balance"); // "balance" | "skill"
   const [excluded, setExcluded] = useState([]);

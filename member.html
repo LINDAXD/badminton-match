@@ -505,20 +505,20 @@ const BADGE_META = [
   { key: "g50", cat: 1, icon: "🎖️", name: "백전노장", desc: "누적 게임 50게임", target: 50, unit: "게임" },
   { key: "g100", cat: 1, icon: "🏆", name: "게임 마스터", desc: "누적 게임 100게임", target: 100, unit: "게임" },
   { key: "d10", cat: 1, icon: "🔥", name: "불꽃 투혼", desc: "하루 10게임 참여", target: 10, unit: "게임" },
+  { key: "u5", cat: 1, icon: "🛡️", name: "무패의 하루", desc: "하루 5게임 이상 참여, 그날 모든 경기 승리", target: 5, unit: "게임" },
   { key: "p10", cat: 2, icon: "🤝", name: "파트너 수집가", desc: "서로 다른 파트너 10명과 경기", target: 10, unit: "명" },
   { key: "p30", cat: 2, icon: "🌈", name: "파트너 컬렉터", desc: "서로 다른 파트너 30명과 경기", target: 30, unit: "명" },
   { key: "o10", cat: 2, icon: "🧑‍🤝‍🧑", name: "인맥왕", desc: "서로 다른 상대 10명과 경기", target: 10, unit: "명" },
   { key: "o30", cat: 2, icon: "🌍", name: "만남의 달인", desc: "서로 다른 상대 30명과 경기", target: 30, unit: "명" },
   { key: "sp10", cat: 2, icon: "👯", name: "환상의 복식조", desc: "동일 파트너와 누적 10게임", target: 10, unit: "게임" },
   { key: "rv10", cat: 2, icon: "⚔️", name: "라이벌 탄생", desc: "동일 상대와 누적 10게임", target: 10, unit: "게임" },
-  { key: "w10", cat: 3, icon: "🏅", name: "승리의 시작", desc: "누적 10승", target: 10, unit: "승" },
-  { key: "w50", cat: 3, icon: "🥇", name: "승리 수집가", desc: "누적 50승", target: 50, unit: "승" },
-  { key: "u5", cat: 3, icon: "🛡️", name: "무패의 하루", desc: "하루 5게임 이상 참여, 그날 모든 경기 승리", target: 5, unit: "게임" },
-  { key: "red5", cat: 4, icon: "🔴", name: "홍팀의 영광", desc: "홍팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
-  { key: "blue5", cat: 4, icon: "🔵", name: "청팀의 영광", desc: "청팀 이벤트 경기 누적 5승", target: 5, unit: "승" },
-  { key: "soc10", cat: 4, icon: "🎉", name: "친목의 달인", desc: "공식 친목 활동 누적 10회 참석", target: 10, unit: "회" },
+  { key: "ch10", cat: 3, icon: "🧗", name: "도전의 조합", desc: "기본 점수 ±150 이상 차이 나는 회원과 같은 팀으로 10게임", target: 10, unit: "게임" },
+  { key: "ch20", cat: 3, icon: "🚀", name: "한계를 넘어서", desc: "기본 점수 ±150 이상 차이 나는 회원과 같은 팀으로 20게임", target: 20, unit: "게임" },
+  { key: "rp5", cat: 3, icon: "🔴", name: "홍팀의 영광", desc: "홍팀 이벤트 참석 5회", target: 5, unit: "회" },
+  { key: "bp5", cat: 3, icon: "🔵", name: "청팀의 영광", desc: "청팀 이벤트 참석 5회", target: 5, unit: "회" },
+  { key: "soc5", cat: 3, icon: "🎉", name: "친목의 달인", desc: "공식 친목 활동 누적 5회 참석", target: 5, unit: "회" },
 ];
-const BADGE_CATS = ["출석 · 꾸준함", "게임 · 활동량", "파트너 · 상대", "승리", "특별 · 친목"];
+const BADGE_CATS = ["출석 · 꾸준함", "게임 · 활동량", "파트너 · 상대", "특별 미션"];
 // 🐥 회원 등급: 획득한 뱃지 개수로만 결정 (승리·실력·급수 무관). 캐릭터는 기존 병아리 이미지의 파란 포인트 색만 바꿔요.
 const TIER_DEFS = [
   { key: "bronze", name: "브론즈", min: 0, max: 4, color: "#A9784F", soft: "#FBF1EA", ring: "#E2BFA3", p: { h: 27, s: 0.46, k: 0.93 } },
@@ -646,7 +646,7 @@ function BadgeBoard({ stat, att, soc, storeKey, ready, stage = 2 }) {
   }
   function closeTier() { try { localStorage.setItem(storeKey + "_tier", String(tierNow)); } catch (e) {} setTierPop(-1); }
   const NAVY = "#1B2B5A";
-  const socCur = Math.min(soc || 0, 10);
+  const socCur = Math.min(soc || 0, 5);
   const fresh = pop.length ? BADGE_META.find((b) => b.key === pop[0]) : null;
   const freshStat = fresh ? stat[fresh.key] : null;
   return (
@@ -656,7 +656,7 @@ function BadgeBoard({ stat, att, soc, storeKey, ready, stage = 2 }) {
       <div className="bc-card p-5">
         <p className="text-[16px] font-black" style={{ color: NAVY }}>🏅 참석 기록</p>
         <div className="grid grid-cols-2 gap-2 mt-3">
-          {[["운동 참석", `${att || 0}회`, "#2B63D9"], ["친목 참석", `${soc || 0}회`, "#B5688A"], ["친목의 달인", `${socCur}/10회 달성`, NAVY], ["다음 뱃지까지", socCur >= 10 ? "달성!" : `${10 - socCur}회 남음`, "#6F7C8E"]].map(([l, v, c]) => (
+          {[["운동 참석", `${att || 0}회`, "#2B63D9"], ["친목 참석", `${soc || 0}회`, "#B5688A"], ["친목의 달인", `${socCur}/5회 달성`, NAVY], ["다음 뱃지까지", socCur >= 5 ? "달성!" : `${5 - socCur}회 남음`, "#6F7C8E"]].map(([l, v, c]) => (
             <div key={l} className="rounded-2xl px-3 py-2.5" style={{ backgroundColor: "#F6F9FF" }}>
               <p className="text-[13px] text-stone-500">{l}</p>
               <p className="text-[18px] leading-tight font-black" style={{ color: c }}>{v}</p>
