@@ -414,7 +414,6 @@ function MemberDetail({ m, data, onClose, onSetBase }) {
               <p className="text-[13px] text-stone-400 text-center">※ 최근 경기 기록(최대 150경기) 기준이에요. (화면 v13 · 뱃지20·단계병아리)</p>
             </>
           )}
-          {m.prof && m.prof.bd && <BadgeBoard stat={badgeStatFromProf(m.prof)} att={m.prof.ex || 0} soc={m.prof.so || 0} storeKey={"bm_bdseen_" + m.name} ready={true} stage={stageIdx + 1} />}
           <button onClick={() => { onSetBase(m.name); onClose(); }} className="w-full text-[15px] font-black py-3 rounded-full text-white" style={{ background: "linear-gradient(90deg,#2B63D9,#4F86F0)" }}>이 사람 기준으로 점수 차이 비교하기</button>
         </div>
       </div>
