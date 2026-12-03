@@ -4292,7 +4292,7 @@ function App() {
         BADGE_META.forEach((b) => { const x = bm.stat[b.key]; bmap.bd[b.key] = [x.cur, x.done ? (x.date || "-") : ""]; });
         prof = {
           xp: ps.xp, stage: cs0.idx, hasScore: typeof r.skillScore === "number", monthDelta: ps.monthDelta, monthGames: ps.monthGames, days: ps.days,
-          pc: ps.partnerCount, bs: ps.bestStreak, md: ps.missionDone, gAll: ps.gamesAll,
+          pc: ps.partnerCount, bs: ps.bestStreak, md: ps.missionDone, gAll: ps.gamesAll, w: ps.wins, l: ps.losses,
           bd: bmap.bd, ex: bmap.att, so: bmap.soc,
           series: ps.series.slice(-30).map((x) => x.after),
           recent: ps.recent,
