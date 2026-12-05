@@ -956,25 +956,41 @@ function colDoc(name) {
   return (base || window.db.collection("badminton")).doc(name);
 }
 function eventRef() { return colDoc("event"); }
-function eventSplitTeams(players, skillOf) {
-  // 실력 비슷한 4명씩 묶고, 묶음 안에서 2:2로 무작위로 갈라요. 전체 실력 차이가 작은 것만 골라서 균형은 유지, 팀은 매번 섞여요
-  const arr = players.map((p) => ({ id: p.id, name: p.name, k: skillOf(p.id) })).sort((a, b) => b.k - a.k);
-  const shuf = (x) => { for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
-  let best = null;
-  for (let t = 0; t < 300; t++) {
+function eventSplitTeams(players, skillOf, avoid) {
+  // 실력 순으로 줄을 세우고 2명씩 짝지어서, 짝마다 한 명은 홍팀 한 명은 청팀으로 랜덤하게 보내요.
+  // 그렇게 만든 후보를 많이 뽑아 총 실력 차이가 가장 작은 것들 중에서 하나를 골라요 → 항상 공평하고 매번 달라져요.
+  // avoid(이전 팀)가 있으면 그것과 많이 달라지는 후보를 골라요.
+  const arr = players.map((p) => ({ id: p.id, name: p.name, k: Number(skillOf(p.id)) || 0 })).sort((a, b) => b.k - a.k);
+  const prevR = new Set(((avoid && avoid.R) || []).map((p) => p.id));
+  const cands = [];
+  for (let t = 0; t < 400; t++) {
     const R = [], B = [];
     let sr = 0, sb = 0;
-    for (let i = 0; i < arr.length; i += 4) {
-      const g = shuf(arr.slice(i, i + 4));
-      const half = Math.floor(g.length / 2);
-      const toR = g.length % 2 ? (R.length <= B.length ? half + 1 : half) : half;
-      g.forEach((p, idx) => { if (idx < toR) { R.push({ id: p.id, name: p.name }); sr += p.k; } else { B.push({ id: p.id, name: p.name }); sb += p.k; } });
+    for (let i = 0; i < arr.length; i += 2) {
+      const a = arr[i], b = arr[i + 1];
+      if (!b) { // 홀수 마지막 1명은 인원이 적은 팀(같으면 점수 낮은 팀)으로
+        if (R.length < B.length || (R.length === B.length && sr <= sb)) { R.push({ id: a.id, name: a.name }); sr += a.k; } else { B.push({ id: a.id, name: a.name }); sb += a.k; }
+        continue;
+      }
+      const flip = Math.random() < 0.5;
+      const [x, y] = flip ? [a, b] : [b, a];
+      R.push({ id: x.id, name: x.name }); sr += x.k;
+      B.push({ id: y.id, name: y.name }); sb += y.k;
     }
-    const gap = Math.abs(sr - sb);
-    if (!best || gap < best.gap - 0.0001 || (gap <= best.gap + 40 && Math.random() < 0.3)) { if (!best || gap <= best.gap + 40) best = { R, B, gap }; }
-    if (best && best.gap <= 40 && t > 20) break;
+    let same = 0;
+    if (prevR.size) { const sameR = R.filter((p) => prevR.has(p.id)).length; same = Math.max(sameR, R.length - sameR); }
+    cands.push({ R, B, gap: Math.abs(sr - sb), same });
   }
-  return { R: best.R, B: best.B };
+  cands.sort((x, y) => x.gap - y.gap);
+  const minGap = cands[0].gap;
+  let pool = cands.filter((c) => c.gap <= minGap + Math.max(15, arr.length * 2));
+  if (prevR.size) { // 이전과 같은 팀 구성이 너무 많이 남지 않게 (같은 사람이 70% 넘게 같은 팀이면 제외)
+    const n = Math.max(1, Math.ceil(arr.length / 2));
+    const diff = pool.filter((c) => c.same <= Math.ceil(n * 0.7));
+    if (diff.length) pool = diff;
+  }
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  return { R: pick.R, B: pick.B };
 }
 function eventCombos(list, n) {
   const out = [];
@@ -1110,7 +1126,7 @@ function SocialPanel({ roster, items, adminOn, back }) {
     </section>
   );
 }
-function EventPanel({ players, skillOf, adminOn, today, back }) {
+function EventPanel({ players, roster, skillOf, adminOn, today, back }) {
   const [ev, setEv] = useState(undefined);
   const [busy, setBusy] = useState(false);
   const [sc, setSc] = useState({});
@@ -1125,11 +1141,47 @@ function EventPanel({ players, skillOf, adminOn, today, back }) {
     try { await eventRef().set({ date: today, teams: eventSplitTeams(players, skillOf), games: [] }); } catch (e) { window.alert("저장하지 못했어요. 다시 눌러주세요."); }
     setBusy(false);
   }
+  // 팀 다시: 지금 대항전에 들어있는 사람들(수정한 인원 그대로)을 다시 공평하게 나눠요. 오늘 참석자 수와는 상관없어요.
   async function reteam() {
-    if (!adminOn) return;
-    if (!window.confirm("팀을 다시 나누면 지금까지의 대항전 경기 기록이 지워져요. 계속할까요?")) return;
-    await startEvent();
+    if (!adminOn || !ev || !ev.teams) return;
+    const members = [...ev.teams.R, ...ev.teams.B];
+    if (members.length < 4) { window.alert("대항전 인원이 4명 이상이어야 팀을 나눌 수 있어요. '인원 수정'에서 사람을 추가해 주세요."); return; }
+    const hasGames = (ev.games || []).length > 0;
+    if (hasGames && !window.confirm("팀을 다시 나누면 지금까지의 대항전 경기 기록이 지워져요. 계속할까요?")) return;
+    setBusy(true);
+    try { await eventRef().set({ date: ev.date || today, teams: eventSplitTeams(members, skillOf, ev.teams), games: [] }); } catch (e) { window.alert("저장하지 못했어요. 다시 눌러주세요."); }
+    setBusy(false);
   }
+  // 인원 수정: 팀 이동 / 빼기 / 추가 (경기 기록은 그대로 두고 팀 명단만 바꿔요)
+  const [teamEdit, setTeamEdit] = useState(false);
+  const [addSel, setAddSel] = useState("");
+  async function editTeams(fn) {
+    if (!adminOn) return;
+    setBusy(true);
+    try {
+      await window.db.runTransaction(async (tx) => {
+        const sn = await tx.get(eventRef());
+        const cur = sn.data();
+        if (!cur || !cur.teams) return;
+        const teams = { R: [...cur.teams.R], B: [...cur.teams.B] };
+        fn(teams);
+        tx.set(eventRef(), { ...cur, teams });
+      });
+    } catch (e) { window.alert("저장하지 못했어요. 다시 눌러주세요."); }
+    setBusy(false);
+  }
+  const moveMember = (p, from) => editTeams((t) => { const to = from === "R" ? "B" : "R"; t[from] = t[from].filter((x) => x.id !== p.id); if (!t[to].some((x) => x.id === p.id)) t[to].push({ id: p.id, name: p.name }); });
+  const removeMember = (p, from) => {
+    const inGames = (ev.games || []).some((g) => [...g.r, ...g.b].some((x) => x.id === p.id));
+    if (!window.confirm(`${p.name}님을 대항전에서 뺄까요?` + (inGames ? "\n(이미 만든 경기에는 이름이 남아 있어요. 필요하면 그 경기를 지워주세요.)" : ""))) return;
+    editTeams((t) => { t[from] = t[from].filter((x) => x.id !== p.id); });
+  };
+  const addMember = (side) => {
+    const m = (roster || []).find((r) => r.id === addSel);
+    if (!m) return;
+    editTeams((t) => { if (![...t.R, ...t.B].some((x) => x.id === m.id)) t[side].push({ id: m.id, name: m.name }); });
+    setAddSel("");
+  };
   async function endEvent() {
     if (!adminOn) return;
     if (!window.confirm("대항전을 끝낼까요?\n점수가 입력된 경기가 있으면 홍팀/청팀의 영광 뱃지용 참석 기록으로 보관돼요. (대항전 화면의 경기 기록은 지워져요)")) return;
@@ -1256,7 +1308,12 @@ function EventPanel({ players, skillOf, adminOn, today, back }) {
   return (
     <section className="px-4 mt-4 space-y-3">
       <div className="flex items-center gap-2">{back}<p className="text-sm font-black" style={{ color: "var(--bc-navy)" }}>🎉 팀 대항전</p></div>
-      {ev.date !== today && <p className="text-[11px] text-stone-400">※ {String(ev.date || "").slice(5)}에 만든 대항전이에요.</p>}
+      {ev.date !== today && (
+        <div className="rounded-2xl px-4 py-3" style={{ backgroundColor: "#FFF7E6", border: "1px solid #F5D9A6" }}>
+          <p className="text-xs font-black" style={{ color: "#9A6200" }}>⚠️ {String(ev.date || "").slice(5)}에 만든 대항전이 아직 끝나지 않았어요</p>
+          <p className="text-[11px] mt-1 leading-relaxed" style={{ color: "#9A6200" }}>아래 팀 명단은 그날 참석자예요. 오늘 참석자({players.length}명)와는 상관없어요. 오늘 새로 하려면 '끝내기'로 정리한 뒤 새로 시작하거나, '인원 수정'·'팀 다시'로 지금 명단을 고쳐서 이어가세요.</p>
+        </div>
+      )}
       <div className="bc-card p-4">
         <div className="grid grid-cols-3 items-center text-center">
           <div><p className="text-xs font-black" style={{ color: RED }}>홍팀</p><p className="text-3xl font-black" style={{ color: RED }}>{t.rw}</p><p className="text-[10px] text-stone-400">총 {t.rp}점</p></div>
@@ -1274,8 +1331,37 @@ function EventPanel({ players, skillOf, adminOn, today, back }) {
       </div>
       {adminOn && (<div className="flex gap-2">
         <button disabled={busy} onClick={addGame} className="flex-1 rounded-full py-3 text-sm font-black text-white" style={{ background: "linear-gradient(90deg,#2B63D9,#4F86F0)" }}>➕ 다음 경기 만들기</button>
-        <button onClick={reteam} className="rounded-full px-4 py-3 text-xs font-bold border border-stone-200 bg-white text-stone-500">팀 다시</button>
+        <button disabled={busy} onClick={reteam} className="rounded-full px-4 py-3 text-xs font-bold border border-stone-200 bg-white text-stone-500">팀 다시</button>
         <button onClick={endEvent} className="rounded-full px-4 py-3 text-xs font-bold border border-stone-200 bg-white text-stone-500">끝내기</button>
+      </div>)}
+      {adminOn && (<div className="bc-card p-3">
+        <button onClick={() => setTeamEdit(!teamEdit)} className="w-full flex items-center justify-between text-xs font-black" style={{ color: "var(--bc-navy)" }}><span>👥 인원 수정 (팀 이동 · 빼기 · 추가)</span><span className="text-stone-400">{teamEdit ? "접기 ▲" : "열기 ▼"}</span></button>
+        {teamEdit && (<div className="mt-3 space-y-3">
+          {[["R", "홍팀", RED], ["B", "청팀", BLUE]].map(([k, label, col]) => (
+            <div key={k}>
+              <p className="text-[11px] font-black mb-1" style={{ color: col }}>{label} {ev.teams[k].length}명</p>
+              <div className="space-y-1">{ev.teams[k].map((p) => (
+                <div key={p.id} className="flex items-center gap-2">
+                  <span className="flex-1 text-xs font-bold" style={{ color: "var(--bc-navy)" }}>{p.name}</span>
+                  <button disabled={busy} onClick={() => moveMember(p, k)} className="rounded-full px-3 py-1 text-[11px] font-bold border border-stone-200 bg-white" style={{ color: k === "R" ? BLUE : RED }}>{k === "R" ? "청팀으로 →" : "← 홍팀으로"}</button>
+                  <button disabled={busy} onClick={() => removeMember(p, k)} className="rounded-full px-3 py-1 text-[11px] font-bold border border-stone-200 bg-white text-stone-400">빼기</button>
+                </div>
+              ))}</div>
+            </div>
+          ))}
+          <div className="pt-2 border-t border-stone-100">
+            <p className="text-[11px] font-black mb-1.5" style={{ color: "var(--bc-navy)" }}>사람 추가</p>
+            <div className="flex items-center gap-2">
+              <select value={addSel} onChange={(e) => setAddSel(e.target.value)} className="flex-1 rounded-full border border-stone-200 bg-white px-3 py-2 text-sm font-bold">
+                <option value="">회원 고르기</option>
+                {(roster || []).filter((r) => ![...ev.teams.R, ...ev.teams.B].some((x) => x.id === r.id)).map((r) => (<option key={r.id} value={r.id}>{r.name}</option>))}
+              </select>
+              <button disabled={busy || !addSel} onClick={() => addMember("R")} className="rounded-full px-3 py-2 text-[11px] font-black text-white" style={{ background: addSel ? RED : "#CBD5E1" }}>홍팀에</button>
+              <button disabled={busy || !addSel} onClick={() => addMember("B")} className="rounded-full px-3 py-2 text-[11px] font-black text-white" style={{ background: addSel ? BLUE : "#CBD5E1" }}>청팀에</button>
+            </div>
+          </div>
+          <p className="text-[10px] text-stone-400">경기 점수는 아래 경기 카드에서 '수정'으로 고칠 수 있어요.</p>
+        </div>)}
       </div>)}
       {adminOn && (<div className="bc-card p-3 flex items-center gap-2">
         <p className="text-xs font-bold shrink-0" style={{ color: "var(--bc-navy)" }}>📋 한 번에</p>
@@ -1332,7 +1418,7 @@ function LoungePanel({ roster, players, history, myId, rounds, today, checkinlog
   const memberPicker = (<select value={cur} onChange={(e) => setWho(e.target.value)} className="flex-1 rounded-full border border-stone-200 bg-white px-4 py-2 text-sm font-bold" style={{ color: "var(--bc-navy)" }}>{sorted.map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}</select>);
   const back = (<button onClick={() => setView("home")} className="text-xs font-bold px-3 py-2 rounded-full border border-stone-200 bg-white text-stone-500">← 라운지</button>);
   if (view === "social") return <SocialPanel roster={roster} items={socialItems || []} adminOn={!!adminOn} back={back} />;
-  if (view === "event") return <EventPanel players={players} skillOf={skillOf} adminOn={!!adminOn} today={today} back={back} />;
+  if (view === "event") return <EventPanel players={players} roster={roster} skillOf={skillOf} adminOn={!!adminOn} today={today} back={back} />;
   if (view === "hl") {
     const hl = highlightsFor(history, today);
     const card = (ic, title, x, line) => (<div key={title} className="bc-card p-4"><p className="text-[11px] font-bold text-stone-400">{ic} {title}</p>{x ? (<>{line}</>) : (<p className="text-xs text-stone-400 mt-1">아직 해당하는 경기가 없어요.</p>)}</div>);
