@@ -1894,10 +1894,9 @@ function ManualPicker({ waitingPlayers, selected, onToggle, onConfirm, onAutoFil
 }
 
 const MATCH_MODES = [
-  { key: "random", label: "🎲 랜덤", desc: "완전 무작위로 팀을 짜요." },
-  { key: "social", label: "😊 친목", desc: "같이 많이 안 쳐본 사람 위주로, 첫 참석자를 배려해서 짜요." },
-  { key: "balance", label: "⚖️ 균형 (추천)", desc: "실력, 오늘 같이 친 횟수, 첫 참석 여부까지 자동으로 종합해서 가장 공평하게 짜요. 운영자는 신경 안 써도 돼요." },
-  { key: "skill", label: "🏆 실력", desc: "비슷한 실력끼리 묶어서 진짜 승부가 되는 경기를 만들어요." },
+  { key: "balance", label: "⚖️ 평균 (추천)", desc: "실력 점수를 맞춰서 팀을 짜요. 상급자+초보자 vs 상급자+초보자처럼 팀 합계가 비슷하게, 대기·게임 수·같이 친 횟수도 함께 봐요." },
+  { key: "skill", label: "🏆 실력별", desc: "실력 순으로 그룹을 나눠서 비슷한 실력끼리 경기해요. (예: 상위 4명끼리, 하위 4명끼리)" },
+  { key: "alt", label: "🔁 번갈아", desc: "한 라운드는 평균, 다음 라운드는 실력별로 번갈아 해요. 다양한 상대와 경기할 수 있어요." },
 ];
 
 // 🏸 운영 추천 — 대기시간/첫참석/반복매칭 같은, 이미 계산되고 있는 신호들을 사람이 읽는 문장으로 보여줘요.
@@ -2252,7 +2251,7 @@ function App() {
   }, [eventParts, liveEvent]);
   const badgeCtx = React.useMemo(() => ({ history: matchhistory, checkinlog, eventParts: allEventParts, social: socialEvents, today: todayStr() }), [matchhistory, checkinlog, allEventParts, socialEvents]);
   const [attDataReady, setAttDataReady] = useState({ schedule: false, checkin: false }); // 일정·체크인 데이터가 둘 다 도착하기 전에는 참석자를 계산하지 않아요
-  const [matchMode, setMatchMode] = useState("balance"); // "balance" | "skill"
+  const [matchModeRaw, setMatchMode] = useState("balance"); // 저장되는 선택값: "balance" | "skill" | "alt"
   const [excluded, setExcluded] = useState([]);
   const [benched, setBenched] = useState([]); // 방금 게임에 못 들어가고 밀린 사람들 — 다음 매칭에서 반드시 우선 배정
   const [lockedCourts, setLockedCourts] = useState([]);
@@ -2354,7 +2353,7 @@ function App() {
     const unsub8 = REFS.matchmode.onSnapshot((snap) => {
       const data = snap.data();
       const storedMode = (data && data.mode) || "balance";
-      setMatchMode(["random", "social", "balance", "skill"].includes(storedMode) ? storedMode : "balance");
+      setMatchMode(["balance", "skill", "alt"].includes(storedMode) ? storedMode : "balance");
       setExcluded((data && data.excluded) || []);
       setBenched((data && data.benched) || []);
       setLockedCourts((data && data.lockedCourts) || []);
@@ -2398,7 +2397,7 @@ function App() {
   // ⚠️ 설정 전체를 한 문서에 통째로 저장하기 때문에, 오래된(낡은) 화면 값으로 저장하면 방금 바꾼 코트 수 같은 게 도로 덮어써져요.
   // (자동 매칭처럼 시간이 걸리는 작업이 끝나고 나서 저장할 때 특히 그랬어요.) 그래서 항상 "가장 최신 값"을 담은 ref에서 읽어요.
   const settingsRef = useRef({});
-  settingsRef.current = { mode: matchMode, excluded, benched, lockedCourts, skillRankOffset, numCourts, numCourtsManual, meetingEndedDate, autoStart, autoFinishDelaySec, friendlyCourts };
+  settingsRef.current = { mode: matchModeRaw, excluded, benched, lockedCourts, skillRankOffset, numCourts, numCourtsManual, meetingEndedDate, autoStart, autoFinishDelaySec, friendlyCourts };
   function persistMatchSettings(patch) {
     const cur = settingsRef.current;
     const next = {
@@ -3794,6 +3793,8 @@ function App() {
     } catch (e) { return {}; } finally { Math.random = _origRandom; }
   }, [predictSig, matchhistory.length]);
 
+  // 실제로 적용되는 매칭 방식: "번갈아"는 라운드 순서에 따라 평균 ↔ 실력별로 번갈아요
+  const matchMode = matchModeRaw === "alt" ? (roundInfo().curRound % 2 === 0 ? "balance" : "skill") : matchModeRaw;
   const matchCtx = { hist, skillOf, mode: matchMode, todayPairCount, partnerToday: (x, y) => _partnerMap[pKey(x, y)] || 0, opponentToday: (x, y) => _oppMap[pKey(x, y)] || 0, isFirstTimer: (id) => isFirstTimer(id) && skillOf(id) < 0.45, isKindOrStrong };
   // 첫 참석 보너스(고수와 한 팀)는 왕초보·초보처럼 실력이 낮은 첫 참석자에게만 줘요. D조 이상으로 등록한 사람은 등록한 실력 그대로 균형 맞춰요.
 
@@ -5269,7 +5270,7 @@ function App() {
   }
 
   // 점수만 입력해도 자동으로 끝나게 — "경기 종료"나 "승리" 버튼을 따로 안 눌러도 점수만으로 승부가 갈리면 자동 기록돼요.
-  // 배드민턴 정식 규칙대로: 21점 이상 + 2점차 이상 나면 승부 확정, 24-24 같은 듀스 상황이면 30점 캡에서 강제 종료돼요.
+  // WCB 규칙: 25점 이상 + 2점차 이상 나면 승부 확정, 24-24 듀스가 되면 2점차가 날 때까지 계속하고 30점을 먼저 따면 끝나요.
   // 오타로 잘못된 점수를 넣었을 때 바로 확정되면 곤란하니까, 승부가 갈리는 순간 바로 끝내지 않고
   // 화면에 "곧 종료돼요" 안내 + 취소 버튼을 4초간 띄워요. 그 안에 점수를 고치거나 취소를 누르면 안 끝나요.
   const autoFinishTimersRef = useRef({});
@@ -5293,7 +5294,7 @@ function App() {
       const key = `${m.scoreA}|${m.scoreB}`;
       const decided =
         m.scoreA !== "" && m.scoreB !== "" && !isNaN(a) && !isNaN(b) && a !== b &&
-        ((Math.max(a, b) >= 21 && Math.abs(a - b) >= 2) || Math.max(a, b) >= 30);
+        ((Math.max(a, b) >= 25 && Math.abs(a - b) >= 2) || Math.max(a, b) >= 30);
       if (!decided) {
         clearTimeout(autoFinishTimersRef.current[courtNum]);
         setPendingAutoFinish((p) => (p[courtNum] ? { ...p, [courtNum]: false } : p));
@@ -5311,7 +5312,7 @@ function App() {
         const la = Number(latest.scoreA), lb = Number(latest.scoreB);
         const stillDecided =
           latest.scoreA !== "" && latest.scoreB !== "" && !isNaN(la) && !isNaN(lb) && la !== lb &&
-          ((Math.max(la, lb) >= 21 && Math.abs(la - lb) >= 2) || Math.max(la, lb) >= 30);
+          ((Math.max(la, lb) >= 25 && Math.abs(la - lb) >= 2) || Math.max(la, lb) >= 30);
         if (stillDecided) finishMatch(Number(courtNum));
       }, Math.max(1, autoFinishDelaySec) * 1000);
     });
@@ -5980,7 +5981,7 @@ function App() {
               </div>
             </div>
           ) : (
-            <p className="text-xs text-stone-400 text-center">코트 {numCourts}면 운영 중 · {MATCH_MODES.find((m) => m.key === matchMode)?.label || "⚖️ 균형"} 모드</p>
+            <p className="text-xs text-stone-400 text-center">코트 {numCourts}면 운영 중 · {MATCH_MODES.find((m) => m.key === matchModeRaw)?.label || "⚖️ 평균"} 모드{matchModeRaw === "alt" ? ` · 이번 라운드는 ${matchMode === "skill" ? "실력별" : "평균"}` : ""}</p>
           )}
 
           {adminOn && (
@@ -5988,10 +5989,10 @@ function App() {
             <div className="flex items-center justify-between">
               <div className="min-w-0">
                 <p className="text-sm font-semibold">🏸 매칭 방식</p>
-                <p className="text-[11px] text-stone-400 mt-0.5 truncate">{MATCH_MODES.find((m) => m.key === matchMode)?.desc}</p>
+                <p className="text-[11px] text-stone-400 mt-0.5 truncate">{MATCH_MODES.find((m) => m.key === matchModeRaw)?.desc}</p>
               </div>
               <select
-                value={matchMode}
+                value={matchModeRaw}
                 onChange={(e) => persistMatchSettings({ mode: e.target.value })}
                 className="text-sm border border-stone-200 rounded-lg px-2 py-1.5 shrink-0 ml-2"
               >
@@ -6002,6 +6003,7 @@ function App() {
             </div>
           </div>
           )}
+
 
           <div>
             <p className="text-sm font-semibold mb-2">오늘 참석자 ({activePlayers.length}명)</p>
@@ -6283,7 +6285,7 @@ function App() {
           </div>
 
           <div className="bm-seg">
-            {[["auto", "🎲 자동매칭"], ["plan", "📋 대진표"], ["friendly", "🎈 친선"], ["next", "⏭️ 다음게임"]].map(([k, label]) => (
+            {[["auto", "🎲 자동매칭"], ["next", "⏭️ 다음게임"], ["friendly", "🎈 친선"]].map(([k, label]) => (
               <button
                 key={k}
                 onClick={() => setMatchView(k)}
@@ -6829,6 +6831,51 @@ function App() {
           })()}
 
           {matchView === "auto" && (<>
+          {adminOn && (() => {
+            const ri = roundInfo();
+            const cur = ri.curRound;
+            const today = todayStr();
+            const lastEnd = {};
+            matchhistory.filter((m) => m.date === today && !m.friendly && m.time).forEach((m) => {
+              const [hh, mm] = String(m.time).split(":").map(Number);
+              const t = new Date(); t.setHours(hh, mm, 0, 0);
+              [...(m.teamA || []), ...(m.teamB || [])].forEach((p) => { if (!(p.id in lastEnd) || t.getTime() > lastEnd[p.id]) lastEnd[p.id] = t.getTime(); });
+            });
+            const playingNow = new Set();
+            Object.values(courtMatches).forEach((c) => { if (c && !c.done && c.date === today && !c.friendly) [...c.teamA, ...c.teamB].forEach((p) => playingNow.add(p.id)); });
+            const waitIdx = {};
+            waitingPlayers.forEach((p, i) => { waitIdx[p.id] = i + 1; });
+            const rows = players.filter((p) => !leftEarly[p.id]).map((p) => {
+              const rs = ri.rounds[p.id] || new Set();
+              let rest = 0; for (let r = 0; r < cur; r++) if (!rs.has(r)) rest++;
+              let streak = 0; for (let r = cur - 1; r >= 0; r--) { if (rs.has(r)) break; streak++; }
+              const games = matchhistory.filter((m) => m.date === today && !m.friendly && ((m.teamA || []).some((q) => q.id === p.id) || (m.teamB || []).some((q) => q.id === p.id))).length + (playingNow.has(p.id) ? 1 : 0); // 친선전은 빼고 세요
+              const playing = playingNow.has(p.id);
+              const mins = p.id in lastEnd ? Math.max(0, Math.round((Date.now() - lastEnd[p.id]) / 60000)) : null;
+              return { id: p.id, name: p.name, games, rest, streak: playing ? 0 : streak, playing, wish: !!restWish[p.id], mins, wait: waitIdx[p.id] || null };
+            }).sort((a, b) => (a.wait ? a.wait : 999) - (b.wait ? b.wait : 999) || b.rest - a.rest || a.name.localeCompare(b.name, "ko"));
+            return (
+              <details className="rounded-2xl border border-stone-200 bg-white p-3">
+                <summary className="text-sm font-semibold cursor-pointer">📊 참가자별 게임·휴식 기록 ({rows.length}명)</summary>
+                <div className="mt-2 overflow-x-auto">
+                  <table className="w-full text-[11px]">
+                    <thead><tr className="text-stone-400 text-left"><th className="py-1 pr-1">이름</th><th className="px-1 text-center">게임</th><th className="px-1 text-center">휴식</th><th className="px-1 text-center">연속휴식</th><th className="px-1 text-center">마지막 경기 후</th><th className="px-1 text-center">대기순서</th></tr></thead>
+                    <tbody>{rows.map((r) => (
+                      <tr key={r.id} className="border-t border-stone-100">
+                        <td className="py-1 pr-1 font-bold">{r.name}</td>
+                        <td className="px-1 text-center">{r.games}</td>
+                        <td className="px-1 text-center">{r.rest}</td>
+                        <td className="px-1 text-center" style={r.streak >= 2 ? { color: "#E8604F", fontWeight: 800 } : null}>{r.streak}</td>
+                        <td className="px-1 text-center text-stone-500">{r.playing ? "경기 중" : r.wish ? "휴식 중" : r.mins === null ? "아직 안 뜀" : `${r.mins}분`}</td>
+                        <td className="px-1 text-center font-bold" style={{ color: "#2B63D9" }}>{r.wait ? `${r.wait}번째` : "-"}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                <p className="text-[10px] text-stone-400 mt-2 leading-relaxed">휴식 = 코트 수만큼 경기가 한 바퀴 도는 동안 못 뛴 횟수 · 연속휴식 = 지금까지 이어서 쉰 횟수 · 대기순서 1번이 다음에 먼저 들어가요. 친선전은 여기에 포함되지 않아요.</p>
+              </details>
+            );
+          })()}
           <div id="court-list" className="flex items-center justify-between pt-1 -mb-1">
             <p className="text-xs uppercase tracking-widest text-stone-400">🏟️ 전체 코트 현황 ({numCourts}면){(() => {
               const ex = Object.entries(courtMatches).filter(([cn, m]) => Number(cn) > numCourts && m && !m.done && m.date === todayStr()).map(([cn]) => cn);
