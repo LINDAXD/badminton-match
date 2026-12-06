@@ -1893,6 +1893,23 @@ function ManualPicker({ waitingPlayers, selected, onToggle, onConfirm, onAutoFil
   );
 }
 
+// 한 팀은 항상 서로 다른 2명이어야 해요 — 중복/3명 같은 이상한 명단을 걸러내는 도우미들
+function uniqTeam(t, exclude) {
+  const seen = new Set(exclude || []);
+  const out = [];
+  (t || []).forEach((p) => { if (p && p.id && !seen.has(p.id) && out.length < 2) { seen.add(p.id); out.push({ id: p.id, name: p.name }); } });
+  return out;
+}
+function fixMatchTeams(m) {
+  const A = uniqTeam(m.teamA);
+  const B = uniqTeam(m.teamB, A.map((p) => p.id));
+  return { ...m, teamA: A, teamB: B };
+}
+function badTeams(m) {
+  const a = (m && m.teamA) || [], b = (m && m.teamB) || [];
+  const ids = [...a, ...b].map((p) => p && p.id);
+  return a.length !== 2 || b.length !== 2 || new Set(ids).size !== ids.length;
+}
 const MATCH_MODES = [
   { key: "balance", label: "⚖️ 평균 (추천)", desc: "실력 점수를 맞춰서 팀을 짜요. 상급자+초보자 vs 상급자+초보자처럼 팀 합계가 비슷하게, 대기·게임 수·같이 친 횟수도 함께 봐요." },
   { key: "skill", label: "🏆 실력별", desc: "실력 순으로 그룹을 나눠서 비슷한 실력끼리 경기해요. (예: 상위 4명끼리, 하위 4명끼리)" },
@@ -2200,6 +2217,7 @@ function App() {
   const [leftEarly, setLeftEarly] = useState({});
   const [showVoteQr, setShowVoteQr] = useState(null); // null | { reason: "left" | "ended", name? }
   const [matchhistory, setMatchhistory] = useState([]);
+  const formCacheRef = useRef({ src: null, map: {} });
   // 같은 순번(동점)일 때의 "무작위" 순서를 기기마다/렌더마다 달라지지 않게, 오늘 날짜+끝난 경기 수로 고정해요 (그래서 어느 기기에서 봐도 대기 순서·예상 매칭이 같아요)
   const tieSeed = todayStr() + ":" + matchhistory.length;
   // "랜덤 매칭 다시하기"를 누른 그 순간에만 쓰는 임시 값 — 같은 조건이면 똑같은 사람이 또 뽑히던 문제를 막아요
@@ -2743,7 +2761,41 @@ function App() {
     return base + ((w - (g - w)) / (g + 6)) * 300;
   }
 
+  // 최근 경기(최대 10경기) 흐름 — 등록 점수와 별개로 "요즘 실제로 어떤지"를 봐요.
+  // 신규회원이 잘하는데 낮은 점수로 시작했거나, 점수는 높은데 요즘 부진한 경우를 매칭에 반영해요. (기록·MMR 계산은 안 건드려요)
+  function recentFormOf(id) {
+    const c = formCacheRef.current;
+    if (c.src !== matchhistory) {
+      const map = {};
+      matchhistory.forEach((m) => { // 최신순으로 저장돼 있어요
+        if (m.friendly) return;
+        const side = matchWinnerSide(m);
+        if (!side) return;
+        const a = Number(m.scoreA), b = Number(m.scoreB);
+        const hasScore = m.scoreA !== "" && m.scoreB !== "" && !isNaN(a) && !isNaN(b) && a + b > 0;
+        [["A", m.teamA || []], ["B", m.teamB || []]].forEach(([sd, team]) => team.forEach((p) => {
+          const e = (map[p.id] = map[p.id] || { n: 0, w: 0, mg: 0, mn: 0 });
+          if (e.n >= 10) return;
+          e.n++;
+          if (side === sd) e.w++;
+          if (hasScore) { const mine = sd === "A" ? a : b, opp = sd === "A" ? b : a; e.mg += (mine - opp) / (mine + opp); e.mn++; }
+        }));
+      });
+      c.src = matchhistory; c.map = map;
+    }
+    return c.map[id] || null;
+  }
+  // 매칭에 쓰는 실력(0~1) = 등록/MMR 점수 + 최근 경기 흐름(±100점 한도, 경기 수가 쌓일수록 반영)
   function skillOf(id) {
+    const base = baseSkillOf(id);
+    const f = recentFormOf(id);
+    if (!f || f.n < 3) return base;
+    const wr = f.w / f.n;
+    const mg = f.mn ? f.mg / f.mn : 0;
+    const adj = Math.max(-100, Math.min(100, (wr - 0.5) * 120 + mg * 120)) * Math.min(1, f.n / 6);
+    return Math.max(0, Math.min(1, base + adj / 600));
+  }
+  function baseSkillOf(id) {
     let m = roster.find((r) => r.id === id);
     if (!m && String(id).startsWith("guest_")) { const g = guestlist.find((x) => x.id === id); if (g) m = { id, level: g.level || "D조" }; } // 게스트는 등록한 실력(레벨)으로 계산해요
     const raw = seedScore(m);
@@ -2753,7 +2805,7 @@ function App() {
   // 관리자 화면에서만: 이름 옆에 매칭에 쓰는 실력 점수(등록 레벨 + 승패 반영)를 작게 보여줘요
   function scoreTag(id) {
     if (!adminOn) return null;
-    return <span className="text-[10px] font-normal text-stone-400 ml-1">{Math.round(700 + skillOf(id) * 600)}</span>;
+    return <span className="text-[10px] font-normal text-stone-400 ml-1">{Math.round(700 + baseSkillOf(id) * 600)}{(() => { const d = Math.round((skillOf(id) - baseSkillOf(id)) * 600); return d ? <span style={{ color: d > 0 ? "#16A34A" : "#E8604F" }}>{d > 0 ? "+" : ""}{d}</span> : null; })()}</span>;
   }
 
   const tierBadge = { 상: { emoji: "🔥", color: "text-red-500" }, 중: { emoji: "➖", color: "text-stone-400" }, 하: { emoji: "🌱", color: "text-green-600" } };
@@ -2905,6 +2957,37 @@ function App() {
   function dupKey(h) {
     const ids = (t) => (t || []).map((p) => p.id).sort().join(",");
     return [h.date, h.court, h.matchId || h.startedAt || h.time || "", ids(h.teamA), ids(h.teamB), h.scoreA, h.scoreB].join("|");
+  }
+  // 명단이 이상한 기록(같은 사람 두 번 / 한 팀이 2명 아님) 찾기·정리 — 점수·실력점수 변동은 그대로 두고 명단만 정리해요
+  function badRecords() { return (matchhistory || []).filter((h) => !h.friendly && badTeams(h)); }
+  // 같은 사람이 서로 다른 코트에서 3분 안에 끝난 두 경기에 들어가 있는 경우(동시에 두 곳에서 뛸 수 없어요)
+  function overlapRecords() {
+    const out = [];
+    const toMin = (t) => { const [h, m] = String(t || "").split(":").map(Number); return isNaN(h) ? null : h * 60 + m; };
+    const list = (matchhistory || []).filter((h) => !h.friendly && h.time);
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j];
+      if (a.date !== b.date || String(a.court) === String(b.court)) continue;
+      const ta = toMin(a.time), tb = toMin(b.time);
+      if (ta == null || tb == null || Math.abs(ta - tb) > 2) continue;
+      const ida = new Set([...(a.teamA || []), ...(a.teamB || [])].map((p) => p.id));
+      const shared = [...(b.teamA || []), ...(b.teamB || [])].filter((p) => ida.has(p.id)).map((p) => p.name);
+      if (shared.length) out.push({ a, b, shared });
+    }
+    return out;
+  }
+  async function fixBadRecords() {
+    if (!adminOn) return;
+    const bad = badRecords();
+    if (!bad.length) return;
+    if (!(await appConfirm(`명단이 이상한 기록 ${bad.length}건을 정리할까요?\n(같은 사람 중복을 지우고 한 팀 최대 2명으로 맞춰요. 점수와 실력점수 변동은 그대로예요)`))) return;
+    const ids = new Set(bad.map((h) => h.id));
+    try {
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(REFS.matchhistory);
+        tx.set(REFS.matchhistory, { items: ((snap.data() || {}).items || []).map((it) => (ids.has(it.id) ? fixMatchTeams(it) : it)) });
+      });
+    } catch (e) { appAlert("정리하지 못했어요. 다시 시도해주세요."); }
   }
   async function cleanDuplicateRecords() {
     if (!adminOn) return;
@@ -3137,8 +3220,23 @@ function App() {
           if (!m || m.done || m.date !== todayStr()) return;
           let mm = m;
           if (mm.next && [...mm.next.teamA, ...mm.next.teamB].some((p) => gone.has(p.id))) {
-            const { next: _drop, ...rest } = mm;
-            mm = rest;
+            // 빠진 사람 자리만 다른 대기자로 바꿔요 (나머지 3명은 그대로) — 대체할 사람이 없을 때만 예약을 지워요
+            const inThis = new Set([...mm.next.teamA, ...mm.next.teamB].map((p) => p.id));
+            const swapSide = (team) => team.map((p) => {
+              if (!gone.has(p.id)) return p;
+              const i = spare.findIndex((q) => !inThis.has(q.id) && !inSomeNext.has(q.id));
+              if (i < 0) return null;
+              const r = spare.splice(i, 1)[0];
+              inThis.add(r.id); usedReplacements.add(r.id);
+              return { id: r.id, name: r.name };
+            });
+            const ta = swapSide(mm.next.teamA), tb = swapSide(mm.next.teamB);
+            if (ta.some((x) => !x) || tb.some((x) => !x)) {
+              const { next: _drop, ...rest } = mm;
+              mm = rest;
+            } else {
+              mm = { ...mm, next: { ...mm.next, teamA: ta, teamB: tb } };
+            }
           }
           if ([...mm.teamA, ...mm.teamB].some((p) => gone.has(p.id)) && !mm.friendly) {
             const sub = (team) => team.map((p) => {
@@ -3742,6 +3840,45 @@ function App() {
 
   const _partnerMap = todayPartnerMap();
   const _oppMap = todayOppMap();
+  // 🛡 명단 지킴이(관리자 화면): 코트 경기나 다음 경기 예약에 같은 사람이 두 번 들어가거나 한 팀이 2명이 아니면 바로 고쳐요.
+  // - 진행 중 경기: 중복을 지우고, 모자란 자리는 대기자로 채워요 / - 다음 경기 예약: 이상하면 지워서 다시 짜게 해요
+  const guardBusyRef = useRef(false);
+  useEffect(() => {
+    if (!adminOn) return;
+    const live = Object.entries(courtMatches).filter(([cn, c]) => c && !c.done && c.date === todayStr() && !c.friendly && !isNaN(Number(cn)));
+    const bad = live.some(([, c]) => badTeams(c) || (c.next && badTeams(c.next)));
+    if (!bad || guardBusyRef.current) return;
+    const t = setTimeout(async () => {
+      guardBusyRef.current = true;
+      try {
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(REFS.courtmatches);
+          const cur = (snap.data() || {}).data || {};
+          const out = { ...cur };
+          let changed = false;
+          const used = new Set();
+          Object.values(cur).forEach((c) => { if (c && !c.done && c.date === todayStr()) { [...(c.teamA || []), ...(c.teamB || [])].forEach((p) => p && used.add(p.id)); if (c.next) [...(c.next.teamA || []), ...(c.next.teamB || [])].forEach((p) => p && used.add(p.id)); } });
+          const spare = waitingPlayers.filter((p) => !used.has(p.id));
+          Object.entries(cur).forEach(([cn, c]) => {
+            if (!c || c.done || c.date !== todayStr() || c.friendly || isNaN(Number(cn))) return;
+            let nc = c;
+            if (badTeams(c)) {
+              const f = fixMatchTeams(c);
+              const fill = (team) => { const t2 = [...team]; while (t2.length < 2 && spare.length) { const r = spare.shift(); t2.push({ id: r.id, name: r.name }); } return t2; };
+              nc = { ...c, teamA: fill(f.teamA), teamB: fill(f.teamB) };
+              changed = true;
+            }
+            if (nc.next && badTeams(nc.next)) { const { next: _n, ...rest } = nc; nc = rest; changed = true; }
+            out[cn] = nc;
+          });
+          if (changed) tx.set(REFS.courtmatches, { data: out });
+        });
+      } catch (e) {}
+      guardBusyRef.current = false;
+    }, 900);
+    return () => clearTimeout(t);
+  }, [courtMatches, adminOn]);
+
   // 🔮 다음 경기 예상 — 아직 "다음 경기 예약"이 없는 코트도, 지금 경기가 끝난다고 치고 미리 보여줘요 (예상이라 바뀔 수 있어요)
   const predictSig = JSON.stringify([
     Object.entries(courtMatches).filter(([, c]) => c && !c.done && c.date === todayStr() && !c.friendly).map(([cn, c]) => [cn, c.teamA.map((p) => p.id), c.teamB.map((p) => p.id), c.next ? [c.next.teamA.map((p) => p.id), c.next.teamB.map((p) => p.id)] : 0]),
@@ -3784,6 +3921,40 @@ function App() {
       shuffledWaiters.forEach((p, i) => { assigned[courtOrder[i % courtOrder.length]].push(p); });
       need.forEach((cn) => {
         const own = sim.filter((p) => nowCourt[p.id] === String(cn));
+        const pool = [...assigned[cn], ...own];
+        if (pool.length < 4) return;
+        const { matches } = generateRound(pool, 1, hist, new Set(), skillOf, todayPartnerMap(), todayOppMap());
+        if (matches.length) out[cn] = matches[0];
+      });
+      return out;
+    } catch (e) { return {}; } finally { Math.random = _origRandom; }
+  }, [predictSig, matchhistory.length]);
+
+  // 🔮 다다음 경기 예상 — 다음 경기(확정 또는 예상)가 시작됐다고 치고, 그 다음에 누가 들어가는지 미리 보여줘요.
+  // 운영진이 없어도 "내 다음 다음 차례"를 알 수 있게요. 같은 상황이면 같은 결과가 나오도록 난수를 고정해요.
+  const predictedNext2 = React.useMemo(() => {
+    const _origRandom = Math.random;
+    let _seed = strHash(predictSig + "|n2|" + matchhistory.length) || 1;
+    Math.random = () => { _seed = (Math.imul(_seed, 1664525) + 1013904223) >>> 0; return _seed / 4294967296; };
+    try {
+      const live = Object.entries(courtMatches).filter(([cn, c]) => c && !c.done && c.date === todayStr() && !c.friendly && !isNaN(Number(cn)));
+      const nextOf = {};
+      live.forEach(([cn, c]) => { const nx = c.next || predictedNext[cn]; if (nx) nextOf[cn] = nx; });
+      const cns = Object.keys(nextOf).sort((a, b) => Number(a) - Number(b));
+      if (!cns.length) return {};
+      const inNext = new Set();
+      cns.forEach((cn) => [...nextOf[cn].teamA, ...nextOf[cn].teamB].forEach((p) => inNext.add(p.id)));
+      const waitOrder = waitingPlayers.map((p) => p.id);
+      const cand = players
+        .filter((p) => !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id) && !inNext.has(p.id))
+        .sort((x, y) => { const ix = waitOrder.indexOf(x.id), iy = waitOrder.indexOf(y.id); return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy); })
+        .slice(0, cns.length * 4);
+      const assigned = {};
+      cns.forEach((cn) => { assigned[cn] = []; });
+      cand.forEach((p, i) => { assigned[cns[i % cns.length]].push(p); });
+      const out = {};
+      cns.forEach((cn) => {
+        const own = [...nextOf[cn].teamA, ...nextOf[cn].teamB].map((p) => players.find((q) => q.id === p.id) || p);
         const pool = [...assigned[cn], ...own];
         if (pool.length < 4) return;
         const { matches } = generateRound(pool, 1, hist, new Set(), skillOf, todayPartnerMap(), todayOppMap());
@@ -4195,7 +4366,7 @@ function App() {
     }, () => {});
     return () => unsub();
   }, []);
-  const planActive = plan.date === todayStr() && plan.queue.length > 0;
+  const planActive = false; // 대진표 기능은 정리됐어요 (남아있던 대진표가 다음 게임 예약을 막지 않게 항상 꺼둠)
   const predNext = planActive ? {} : predictedNext; // 대진표가 있으면 그 순서가 실제 다음 경기라서, 따로 계산한 "예상"은 숨겨요
   // 📋 대진표 탭을 열면(진행 중인 대진표가 없을 때) 바로 미리 짜서 쭈르륵 보여줘요
   useEffect(() => {
@@ -5170,8 +5341,9 @@ function App() {
   }
 
   async function finishMatch(courtNum, skipScore) {
-    const m = courtMatchesRef.current[courtNum];
-    if (!m || m.done) return;
+    const m0 = courtMatchesRef.current[courtNum];
+    if (!m0 || m0.done) return;
+    const m = badTeams(m0) ? fixMatchTeams(m0) : m0; // 명단이 이상하면(중복·3명) 정리해서 기록해요
     if (finishedMatchIdsRef.current.has(m.id)) return; // 이미 종료 처리한 경기면 두 번 기록하지 않아요
     finishedMatchIdsRef.current.add(m.id);
     if (finishingCourt === courtNum) return; // 이미 처리 중이면 중복 실행 방지
@@ -5816,7 +5988,7 @@ function App() {
                   {manageMode ? "탭하면 명단에서 완전히 삭제돼요." : "탭해서 오늘 참석을 체크하세요."}
                 </p>
                 <div className="flex flex-wrap gap-2 mb-4">
-                  {roster.map((m) => {
+                  {[...roster].sort((x, y) => String(x.name || "").localeCompare(String(y.name || ""), "ko")).map((m) => {
                     const attending = players.some((p) => p.id === m.id);
                     return manageMode ? (
                       <button
@@ -6613,9 +6785,13 @@ function App() {
           )}
 
           {matchView !== "plan" && planActive && (
-            <button onClick={() => setMatchView("plan")} className="w-full rounded-xl p-3 border text-left tap-scale" style={{ borderColor: "#16A34A", backgroundColor: "#F0FDF4" }}>
-              <p className="text-xs font-bold" style={{ color: "#15803D" }}>📌 대진표로 진행 중 · 남은 {plan.queue.length}경기 → 눌러서 전체 보기</p>
-            </button>
+            <div className="w-full rounded-xl p-3 border" style={{ borderColor: "#16A34A", backgroundColor: "#F0FDF4" }}>
+              <button onClick={() => setMatchView("plan")} className="w-full text-left tap-scale">
+                <p className="text-xs font-bold" style={{ color: "#15803D" }}>📌 대진표로 진행 중 · 남은 {plan.queue.length}경기 → 눌러서 전체 보기</p>
+              </button>
+              <p className="text-[11px] mt-1.5 leading-relaxed" style={{ color: "#15803D" }}>대진표가 켜져 있으면 빈 코트는 이 순서대로 시작돼요. 그래서 코트별 다음 게임 미리보기와 대기자 기준 자동 짜기는 꺼져 있어요.</p>
+              {adminOn && <button onClick={clearPlan} className="mt-2 rounded-full px-4 py-1.5 text-xs font-black text-white tap-scale" style={{ background: "#16A34A" }}>대진표 지우고 대기자 기준으로 돌아가기</button>}
+            </div>
           )}
           {matchView === "plan" && (<>
           <div className="bc-card p-4">
@@ -7334,7 +7510,10 @@ function App() {
                             )}
                           </div>
                         ) : (
-                          <p className="text-xs text-stone-400">⏭️ 다음 게임을 짤 인원이 아직 모자라요.</p>
+                          <p className="text-xs text-stone-400">{planActive ? "📌 대진표가 켜져 있어서 이 코트는 대진표 순서대로 시작돼요. 위쪽 초록 상자의 대진표 지우기 버튼을 누르면 다음 게임 미리보기가 켜져요." : "⏭️ 다음 게임을 짤 인원이 아직 모자라요."}</p>
+                        )}
+                        {nx && predictedNext2[cn] && (
+                          <p className="text-[11px] text-stone-500 rounded-xl px-3 py-2" style={{ backgroundColor: "#F8FAFC", border: "1px dashed #CBD5E1" }}>🔮 다다음 경기(예상) · {predictedNext2[cn].teamA.map(nm).join(" · ")} <span className="text-stone-300">vs</span> {predictedNext2[cn].teamB.map(nm).join(" · ")}</p>
                         )}
                       </div>
                     </div>
@@ -7517,6 +7696,25 @@ function App() {
           <div className="flex items-center justify-between">
             <p className="text-xs font-bold text-stone-400">📝 {resultsSearch ? "검색 결과 (전체 날짜)" : (resultsDate && resultsDate !== todayStr() ? resultsDate + " 경기 결과" : "오늘의 경기 결과")}</p>
           </div>
+          {adminOn && (() => {
+            const bad = badRecords(); const ov = overlapRecords();
+            if (!bad.length && !ov.length) return null;
+            const nmj = (t) => (t || []).map((p) => p.name).join("·");
+            return (
+              <div className="rounded-2xl p-3" style={{ backgroundColor: "#FFF1F0", border: "1px solid #F3C4BD" }}>
+                <p className="text-xs font-black" style={{ color: "#B42318" }}>⚠️ 확인이 필요한 기록이 있어요</p>
+                {bad.length > 0 && (<div className="mt-1.5">
+                  <p className="text-[11px] leading-relaxed" style={{ color: "#B42318" }}>명단이 이상한 기록 {bad.length}건 (같은 사람 두 번 / 한 팀이 2명이 아님)</p>
+                  {bad.slice(0, 5).map((h) => <p key={h.id} className="text-[11px] text-stone-500">· {h.date} {h.court}코트 {h.time || ""} — {nmj(h.teamA)} vs {nmj(h.teamB)}</p>)}
+                  <button onClick={fixBadRecords} className="mt-1.5 rounded-full px-4 py-1.5 text-[11px] font-black text-white tap-scale" style={{ background: "#E8604F" }}>중복 정리하기</button>
+                </div>)}
+                {ov.length > 0 && (<div className="mt-2">
+                  <p className="text-[11px] leading-relaxed" style={{ color: "#B42318" }}>같은 시간에 두 코트에 들어간 사람 {ov.length}건 — 한 명이 동시에 두 곳에서 뛸 수 없어요. 해당 기록에서 이름을 바꾸거나 삭제해 주세요.</p>
+                  {ov.slice(0, 5).map((o, i) => <p key={i} className="text-[11px] text-stone-500">· {o.a.date} {o.a.time}({o.a.court}코트) · {o.b.time}({o.b.court}코트) — {o.shared.join(", ")}</p>)}
+                </div>)}
+              </div>
+            );
+          })()}
           {!resultsSearch && (
             <div className="flex items-center gap-1.5">
               <button onClick={() => setResultsDate(shiftDateStr(resultsDate || todayStr(), -1))} className="px-3 py-2 rounded-lg border border-stone-300 text-sm bg-white">‹ 이전</button>
