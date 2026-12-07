@@ -4662,6 +4662,27 @@ function App() {
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
   // 다음 게임 다시 섞기: 예약된 다음 경기를 풀고(대기자 1순위 규칙은 그대로) 새 조합으로 다시 짜요
+  // 다음 경기가 비어 있는 코트에, 화면에 나온 예상 조합을 바로 예약으로 저장해요 (자동 저장이 늦을 때 쓰는 수동 버튼)
+  async function forceNextFor(cn) {
+    if (!adminOn) return;
+    const pr = predictedNext[cn];
+    if (!pr) { appAlert("지금은 다음 경기를 짤 인원이 모자라요.\n참석 체크와 쉬는 사람을 확인해주세요."); return; }
+    try {
+      const ok = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(REFS.courtmatches);
+        const cur = (snap.data() || {}).data || {};
+        const c = cur[cn];
+        if (!c || c.done || c.next || c.friendly) return false;
+        const ids = [...pr.teamA, ...pr.teamB].map((p) => p.id);
+        const bad = Object.entries(cur).some(([k, x]) => x && !x.done && x.date === todayStr() && String(k) !== String(cn) && (
+          [...(x.teamA || []), ...(x.teamB || [])].some((p) => p && ids.includes(p.id)) || (x.next && [...x.next.teamA, ...x.next.teamB].some((p) => ids.includes(p.id)))));
+        if (bad) return false;
+        tx.set(REFS.courtmatches, { data: { ...cur, [cn]: { ...c, next: { teamA: pr.teamA.map((p) => ({ id: p.id, name: p.name })), teamB: pr.teamB.map((p) => ({ id: p.id, name: p.name })), captainId: pr.captainId || null } } } });
+        return true;
+      });
+      if (!ok) appAlert("다른 코트와 사람이 겹쳐서 지금은 못 짜요. 잠시 뒤 다시 눌러주세요.");
+    } catch (e) { appAlert("다음 경기를 저장하지 못했어요. 다시 시도해주세요."); }
+  }
   async function reshuffleNextGames() {
     if (!adminOn) { tryAdminUnlock(); return; }
     if (nextBusy) return;
@@ -7361,6 +7382,15 @@ function App() {
                     )}
                     {!m.done ? (
                       <div className="px-4 pb-4 space-y-2">
+                        {!m.next && !m.friendly && Number(courtNum) <= numCourts && (
+                          <div className="rounded-xl px-3 py-2 border flex items-center justify-between gap-2" style={{ borderColor: "#F5D9A6", backgroundColor: "#FFFBEF" }}>
+                            <p className="text-xs min-w-0" style={{ color: "#92400E" }}>
+                              ⏭️ 다음 경기가 아직 안 정해졌어요
+                              <span className="block text-[10px] text-stone-400 mt-0.5">{predictedNext[courtNum] ? "곧 자동으로 정해져요. 급하면 오른쪽 버튼을 눌러주세요." : "대기 인원이 모자라서 못 짰어요. 참석·휴식 상태를 확인해주세요."}</span>
+                            </p>
+                            {adminOn && <button onClick={() => forceNextFor(courtNum)} className="text-[11px] font-bold px-3 py-1.5 rounded-full shrink-0 tap-scale" style={{ backgroundColor: "#E8A317", color: "#fff" }}>지금 짜기</button>}
+                          </div>
+                        )}
                         {m.next && (
                           <div className="rounded-xl px-3 py-2 border flex items-center justify-between gap-2" style={{ borderColor: "var(--bc-line)", backgroundColor: "#F7FAFF" }}>
                             <p className="text-xs text-stone-700 min-w-0">
