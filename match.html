@@ -7666,8 +7666,8 @@ function App() {
                         ) : (
                           <p className="text-xs text-stone-400">{planActive ? "📌 대진표가 켜져 있어서 이 코트는 대진표 순서대로 시작돼요. 위쪽 초록 상자의 대진표 지우기 버튼을 누르면 다음 게임 미리보기가 켜져요." : "⏭️ 다음 게임을 짤 인원이 아직 모자라요."}</p>
                         )}
-                        {nx && (m.next2 || predictedNext2[cn]) && (
-                          <p className="text-[11px] text-stone-500 rounded-xl px-3 py-2" style={{ backgroundColor: "#F8FAFC", border: "1px dashed #CBD5E1" }}>{m.next2 ? "📌 다다음 경기(확정)" : "🔮 다다음 경기(예상)"} · {(m.next2 || predictedNext2[cn]).teamA.map(nm).join(" · ")} <span className="text-stone-300">vs</span> {(m.next2 || predictedNext2[cn]).teamB.map(nm).join(" · ")}</p>
+                        {nx && (c.next2 || predictedNext2[cn]) && (
+                          <p className="text-[11px] text-stone-500 rounded-xl px-3 py-2" style={{ backgroundColor: "#F8FAFC", border: "1px dashed #CBD5E1" }}>{c.next2 ? "📌 다다음 경기(확정)" : "🔮 다다음 경기(예상)"} · {(c.next2 || predictedNext2[cn]).teamA.map(nm).join(" · ")} <span className="text-stone-300">vs</span> {(c.next2 || predictedNext2[cn]).teamB.map(nm).join(" · ")}</p>
                         )}
                       </div>
                     </div>
