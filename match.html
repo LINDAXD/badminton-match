@@ -3840,9 +3840,34 @@ function App() {
 
   const _partnerMap = todayPartnerMap();
   const _oppMap = todayOppMap();
+  // 🧾 코트 변화 기록(관리자 화면): 코트의 지금 경기·다음 경기·다다음 경기가 바뀔 때마다 시각과 함께 남겨요.
+  // 예상과 다르게 바뀌었을 때 무슨 일이 있었는지 볼 수 있어요. (이 기기에만 저장, 최근 40개)
+  const [courtLog, setCourtLog] = useState(() => { try { return JSON.parse(localStorage.getItem("wcb_courtlog") || "[]"); } catch (e) { return []; } });
+  const courtLogPrev = useRef(null);
+  useEffect(() => {
+    if (!adminOn) return;
+    const nmj = (t) => (t ? [...(t.teamA || []), ...(t.teamB || [])].map((p) => p.name).join("·") : "-");
+    const cur = {};
+    Object.entries(courtMatches).forEach(([cn, c]) => { if (c && !c.done && c.date === todayStr() && !c.friendly) cur[cn] = { now: nmj(c), next: nmj(c.next), next2: nmj(c.next2) }; });
+    const prev = courtLogPrev.current;
+    courtLogPrev.current = cur;
+    if (!prev) return;
+    const t = new Date(); const hhmm = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}:${String(t.getSeconds()).padStart(2, "0")}`;
+    const add = [];
+    Object.keys({ ...prev, ...cur }).sort().forEach((cn) => {
+      const a = prev[cn] || { now: "-", next: "-", next2: "-" }, b = cur[cn] || { now: "-", next: "-", next2: "-" };
+      if (a.now !== b.now) add.push(`${hhmm} ${cn}코트 지금: ${a.now} → ${b.now}`);
+      if (a.next !== b.next) add.push(`${hhmm} ${cn}코트 다음: ${a.next} → ${b.next}`);
+      if (a.next2 !== b.next2) add.push(`${hhmm} ${cn}코트 다다음: ${a.next2} → ${b.next2}`);
+    });
+    if (!add.length) return;
+    setCourtLog((l) => { const n = [...add.reverse(), ...l].slice(0, 40); try { localStorage.setItem("wcb_courtlog", JSON.stringify(n)); } catch (e) {} return n; });
+  }, [courtMatches, adminOn]);
+
   // 🛡 명단 지킴이(관리자 화면): 코트 경기나 다음 경기 예약에 같은 사람이 두 번 들어가거나 한 팀이 2명이 아니면 바로 고쳐요.
   // - 진행 중 경기: 중복을 지우고, 모자란 자리는 대기자로 채워요 / - 다음 경기 예약: 이상하면 지워서 다시 짜게 해요
   const guardBusyRef = useRef(false);
+
   useEffect(() => {
     if (!adminOn) return;
     const live = Object.entries(courtMatches).filter(([cn, c]) => c && !c.done && c.date === todayStr() && !c.friendly && !isNaN(Number(cn)));
@@ -3881,7 +3906,7 @@ function App() {
 
   // 🔮 다음 경기 예상 — 아직 "다음 경기 예약"이 없는 코트도, 지금 경기가 끝난다고 치고 미리 보여줘요 (예상이라 바뀔 수 있어요)
   const predictSig = JSON.stringify([
-    Object.entries(courtMatches).filter(([, c]) => c && !c.done && c.date === todayStr() && !c.friendly).map(([cn, c]) => [cn, c.teamA.map((p) => p.id), c.teamB.map((p) => p.id), c.next ? [c.next.teamA.map((p) => p.id), c.next.teamB.map((p) => p.id)] : 0]),
+    Object.entries(courtMatches).filter(([, c]) => c && !c.done && c.date === todayStr() && !c.friendly).map(([cn, c]) => [cn, c.teamA.map((p) => p.id), c.teamB.map((p) => p.id), c.next ? [c.next.teamA.map((p) => p.id), c.next.teamB.map((p) => p.id)] : 0, c.next2 ? 1 : 0]),
     players.map((p) => p.id), Object.keys(restWish), Object.keys(leftEarly), excluded, numCourts, matchhistory.length, shuffleNonce, lockedCourts,
   ]);
   // 📋 다음 경기 구성 도우미 — "대기자는 다음 판에 무조건 들어가기"를 지키면서 실력이 골고루 섞이게 짜요.
@@ -3956,6 +3981,33 @@ function App() {
     } catch (e) { return {}; } finally { Math.random = _origRandom; }
   }, [predictSig, matchhistory.length]);
 
+  // 🔮 다다음 경기 예상 — 다음 경기(확정 또는 예상)가 시작됐다고 치고, 그 다음에 누가 들어가는지 미리 보여줘요.
+  // 운영진이 없어도 "내 다음 다음 차례"를 알 수 있게요. 같은 상황이면 같은 결과가 나오도록 난수를 고정해요.
+  const predictedNext2 = React.useMemo(() => {
+    const _origRandom = Math.random;
+    let _seed = strHash(predictSig + "|n2|" + matchhistory.length) || 1;
+    Math.random = () => { _seed = (Math.imul(_seed, 1664525) + 1013904223) >>> 0; return _seed / 4294967296; };
+    try {
+      const live = Object.entries(courtMatches).filter(([cn, c]) => c && !c.done && c.date === todayStr() && !c.friendly && !isNaN(Number(cn)));
+      const nextOf = {};
+      live.forEach(([cn, c]) => { const nx = c.next || predictedNext[cn]; if (nx) nextOf[cn] = nx; });
+      const hasN2 = new Set(live.filter(([, c]) => c.next2).map(([cn]) => String(cn)));
+      const cns = Object.keys(nextOf).filter((cn) => !hasN2.has(String(cn))).sort((a, b) => Number(a) - Number(b));
+      if (!cns.length) return {};
+      const inNext = new Set();
+      Object.keys(nextOf).forEach((cn) => [...nextOf[cn].teamA, ...nextOf[cn].teamB].forEach((p) => inNext.add(p.id)));
+      live.forEach(([, c]) => { if (c.next2) [...c.next2.teamA, ...c.next2.teamB].forEach((p) => inNext.add(p.id)); });
+      const waitOrder = waitingPlayers.map((p) => p.id);
+      const cand = players
+        .filter((p) => !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id) && !inNext.has(p.id))
+        .sort((x, y) => { const ix = waitOrder.indexOf(x.id), iy = waitOrder.indexOf(y.id); return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy); })
+        .slice(0, cns.length * 4);
+      const ownByCourt = {};
+      cns.forEach((cn) => { ownByCourt[cn] = [...nextOf[cn].teamA, ...nextOf[cn].teamB].map((p) => players.find((q) => q.id === p.id) || p); });
+      return planFours(cns, cand, ownByCourt, shuffleArray);
+    } catch (e) { return {}; } finally { Math.random = _origRandom; }
+  }, [predictSig, matchhistory.length]);
+
   // 📌 예상 → 진짜 예약으로 고정 (관리자 화면): "다음 경기(예상)"을 그냥 두면 그 사이 인원이 바뀔 때마다 달라지고,
   // 경기가 끝나는 순간 다른 조합으로 시작될 수 있어요. 그래서 예상이 나오면 바로 코트에 예약으로 저장해서
   // 화면에 보이던 그대로 시작되게 해요. (바꾸고 싶으면 ✏️로 수정 / 불참·퇴장하면 그 자리만 자동으로 대체돼요)
@@ -3966,7 +4018,12 @@ function App() {
       const c = courtMatches[cn];
       return c && !c.done && !c.next && !c.friendly && c.date === todayStr() && !lockedCourts.includes(Number(cn)) && !badTeams(predictedNext[cn]);
     });
-    if (!cns.length) return;
+    const cns2 = Object.keys(predictedNext2 || {}).filter((cn) => {
+      const c = courtMatches[cn];
+      return c && !c.done && c.next && !c.next2 && !c.friendly && c.date === todayStr() && !lockedCourts.includes(Number(cn)) && !badTeams(predictedNext2[cn]);
+    });
+    const orphan = Object.entries(courtMatches).some(([cn, c]) => c && c.next2 && !c.next);
+    if (!cns.length && !cns2.length && !orphan) return;
     const t = setTimeout(async () => {
       lockBusyRef.current = true;
       try {
@@ -3993,38 +4050,28 @@ function App() {
             out[cn] = { ...c, next: { teamA: pr.teamA.map((p) => ({ id: p.id, name: p.name })), teamB: pr.teamB.map((p) => ({ id: p.id, name: p.name })), captainId: pr.captainId || null } };
             changed = true;
           });
+          // 다다음 경기도 같은 방식으로 고정해요 (다른 코트의 다음·다다음 예약과 겹치지 않을 때만)
+          const t2 = new Set();
+          Object.entries(out).forEach(([cn, c]) => { if (c && !c.done && c.date === todayStr()) { if (c.next2) [...c.next2.teamA, ...c.next2.teamB].forEach((p) => p && t2.add(p.id)); } });
+          Object.entries(out).forEach(([cn, c]) => { if (c && c.next2 && !c.next) { const { next2: _x, ...rest } = c; out[cn] = rest; changed = true; } });
+          cns2.forEach((cn) => {
+            const c = out[cn]; const pr = predictedNext2[cn];
+            if (!c || c.done || !c.next || c.next2 || !pr) return;
+            const ids = [...pr.teamA, ...pr.teamB].map((p) => p.id);
+            const otherNext = new Set();
+            Object.entries(out).forEach(([cn2, c2]) => { if (String(cn2) !== String(cn) && c2 && !c2.done && c2.date === todayStr() && c2.next) [...c2.next.teamA, ...c2.next.teamB].forEach((p) => otherNext.add(p.id)); });
+            if (ids.some((id) => t2.has(id) || otherNext.has(id) || !here.has(id))) return;
+            ids.forEach((id) => t2.add(id));
+            out[cn] = { ...c, next2: { teamA: pr.teamA.map((p) => ({ id: p.id, name: p.name })), teamB: pr.teamB.map((p) => ({ id: p.id, name: p.name })) } };
+            changed = true;
+          });
           if (changed) tx.set(REFS.courtmatches, { data: out });
         });
       } catch (e) {}
       lockBusyRef.current = false;
     }, 1200);
     return () => clearTimeout(t);
-  }, [predictedNext, courtMatches, adminOn, lockedCourts]);
-
-  // 🔮 다다음 경기 예상 — 다음 경기(확정 또는 예상)가 시작됐다고 치고, 그 다음에 누가 들어가는지 미리 보여줘요.
-  // 운영진이 없어도 "내 다음 다음 차례"를 알 수 있게요. 같은 상황이면 같은 결과가 나오도록 난수를 고정해요.
-  const predictedNext2 = React.useMemo(() => {
-    const _origRandom = Math.random;
-    let _seed = strHash(predictSig + "|n2|" + matchhistory.length) || 1;
-    Math.random = () => { _seed = (Math.imul(_seed, 1664525) + 1013904223) >>> 0; return _seed / 4294967296; };
-    try {
-      const live = Object.entries(courtMatches).filter(([cn, c]) => c && !c.done && c.date === todayStr() && !c.friendly && !isNaN(Number(cn)));
-      const nextOf = {};
-      live.forEach(([cn, c]) => { const nx = c.next || predictedNext[cn]; if (nx) nextOf[cn] = nx; });
-      const cns = Object.keys(nextOf).sort((a, b) => Number(a) - Number(b));
-      if (!cns.length) return {};
-      const inNext = new Set();
-      cns.forEach((cn) => [...nextOf[cn].teamA, ...nextOf[cn].teamB].forEach((p) => inNext.add(p.id)));
-      const waitOrder = waitingPlayers.map((p) => p.id);
-      const cand = players
-        .filter((p) => !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id) && !inNext.has(p.id))
-        .sort((x, y) => { const ix = waitOrder.indexOf(x.id), iy = waitOrder.indexOf(y.id); return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy); })
-        .slice(0, cns.length * 4);
-      const ownByCourt = {};
-      cns.forEach((cn) => { ownByCourt[cn] = [...nextOf[cn].teamA, ...nextOf[cn].teamB].map((p) => players.find((q) => q.id === p.id) || p); });
-      return planFours(cns, cand, ownByCourt, shuffleArray);
-    } catch (e) { return {}; } finally { Math.random = _origRandom; }
-  }, [predictSig, matchhistory.length]);
+  }, [predictedNext, predictedNext2, courtMatches, adminOn, lockedCourts]);
 
   // 실제로 적용되는 매칭 방식: "번갈아"는 라운드 순서에 따라 평균 ↔ 실력별로 번갈아요
   const matchMode = matchModeRaw === "alt" ? (roundInfo().curRound % 2 === 0 ? "balance" : "skill") : matchModeRaw;
@@ -5429,8 +5476,12 @@ function App() {
         if (!cur || cur.done || cur.id !== m.id) return false; // 이미 다른 기기가 끝냈어요
         const fin = { ...cur, scoreA: m.scoreA, scoreB: m.scoreB, done: true };
         delete fin.next; delete fin.winnerOverride;
+        // 미리 정해둔 다다음 경기는 그대로 다음 경기 예약으로 올라가요 (참석 중이고 다른 코트와 안 겹칠 때만)
+        const elsewhere = new Set();
+        Object.entries(current).forEach(([cn2, c2]) => { if (String(cn2) !== String(courtNum) && c2 && !c2.done && c2.date === todayStr()) { if (c2.next) [...c2.next.teamA, ...c2.next.teamB].forEach((p) => p && elsewhere.add(p.id)); } });
+        const n2ok = !!(cur.next && cur.next2 && !badTeams(cur.next2) && [...cur.next2.teamA, ...cur.next2.teamB].every((p) => players.some((q) => q.id === p.id) && !elsewhere.has(p.id)));
         const nx = (cur.next && courtNum <= numCourts)
-          ? { id: uid(), court: courtNum, teamA: cur.next.teamA, teamB: cur.next.teamB, scoreA: "", scoreB: "", done: false, date: todayStr(), startedAt: Date.now(), captainId: cur.next.captainId || pickCaptain(cur.next.teamA, cur.next.teamB) }
+          ? { id: uid(), court: courtNum, teamA: cur.next.teamA, teamB: cur.next.teamB, scoreA: "", scoreB: "", done: false, date: todayStr(), startedAt: Date.now(), captainId: cur.next.captainId || pickCaptain(cur.next.teamA, cur.next.teamB), ...(n2ok ? { next: cur.next2 } : {}) }
           : fin;
         claimedNext = nx;
         tx.set(REFS.courtmatches, { data: { ...current, [courtNum]: nx } });
@@ -7069,6 +7120,16 @@ function App() {
           })()}
 
           {matchView === "auto" && (<>
+          {adminOn && courtLog.length > 0 && (
+            <details className="rounded-2xl border border-stone-200 bg-white p-3">
+              <summary className="text-sm font-semibold cursor-pointer">🧾 코트 변화 기록 (최근 {courtLog.length}건)</summary>
+              <p className="text-[10px] text-stone-400 mt-1">지금·다음·다다음 경기가 바뀐 순간이 남아요. 예상과 다르게 바뀌면 이걸 캡처해서 보내주세요.</p>
+              <div className="mt-2 space-y-1 max-h-64 overflow-y-auto">
+                {courtLog.map((l, i) => <p key={i} className="text-[10.5px] text-stone-600 leading-snug">{l}</p>)}
+              </div>
+              <button onClick={() => { setCourtLog([]); try { localStorage.removeItem("wcb_courtlog"); } catch (e) {} }} className="mt-2 text-[10px] text-stone-400 underline">기록 지우기</button>
+            </details>
+          )}
           {adminOn && (() => {
             const ri = roundInfo();
             const cur = ri.curRound;
@@ -7574,8 +7635,8 @@ function App() {
                         ) : (
                           <p className="text-xs text-stone-400">{planActive ? "📌 대진표가 켜져 있어서 이 코트는 대진표 순서대로 시작돼요. 위쪽 초록 상자의 대진표 지우기 버튼을 누르면 다음 게임 미리보기가 켜져요." : "⏭️ 다음 게임을 짤 인원이 아직 모자라요."}</p>
                         )}
-                        {nx && predictedNext2[cn] && (
-                          <p className="text-[11px] text-stone-500 rounded-xl px-3 py-2" style={{ backgroundColor: "#F8FAFC", border: "1px dashed #CBD5E1" }}>🔮 다다음 경기(예상) · {predictedNext2[cn].teamA.map(nm).join(" · ")} <span className="text-stone-300">vs</span> {predictedNext2[cn].teamB.map(nm).join(" · ")}</p>
+                        {nx && (m.next2 || predictedNext2[cn]) && (
+                          <p className="text-[11px] text-stone-500 rounded-xl px-3 py-2" style={{ backgroundColor: "#F8FAFC", border: "1px dashed #CBD5E1" }}>{m.next2 ? "📌 다다음 경기(확정)" : "🔮 다다음 경기(예상)"} · {(m.next2 || predictedNext2[cn]).teamA.map(nm).join(" · ")} <span className="text-stone-300">vs</span> {(m.next2 || predictedNext2[cn]).teamB.map(nm).join(" · ")}</p>
                         )}
                       </div>
                     </div>
