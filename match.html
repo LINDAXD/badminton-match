@@ -215,7 +215,7 @@ function splitScore(four, ctx, excludeKey) {
     // 두 팀 실력 차가 눈에 띄게 벌어지는 조합(예: 제일 잘하는 두 명이 한 팀, 보통+보통 vs 잘함+못함이 아니라 잘함+잘함 vs 못함+못함)은 아주 크게 감점해서
     // "보통+보통 / 잘함+못함"처럼 두 팀 합이 비슷한 조합만 뽑히게 해요.
     // (같이 친 기록이 아주 많이 쌓여서 중복 감점이 더 커지는 경우가 아니면 이 규칙이 우선이에요.)
-    if (mode !== "social" && skillGap > 0.12) skillScore += (skillGap - 0.12) * 40000;
+    if (mode !== "social" && skillGap > 0.12) skillScore += (skillGap - 0.12) * 400000; // 잘하는 둘 vs 못하는 둘은 '같이 쳤던 사이' 감점보다 훨씬 크게 피해요
 
     // 4) 균형 모드에서는 왕초보/초보끼리만 뭉치지 않도록, 팀 내부 실력차가 "적당히" 섞이는 조합을 살짝 선호
     let mixBonus = 0;
@@ -3884,6 +3884,42 @@ function App() {
     Object.entries(courtMatches).filter(([, c]) => c && !c.done && c.date === todayStr() && !c.friendly).map(([cn, c]) => [cn, c.teamA.map((p) => p.id), c.teamB.map((p) => p.id), c.next ? [c.next.teamA.map((p) => p.id), c.next.teamB.map((p) => p.id)] : 0]),
     players.map((p) => p.id), Object.keys(restWish), Object.keys(leftEarly), excluded, numCourts, matchhistory.length, shuffleNonce, lockedCourts,
   ]);
+  // 📋 다음 경기 구성 도우미 — "대기자는 다음 판에 무조건 들어가기"를 지키면서 실력이 골고루 섞이게 짜요.
+  // waiters: 대기 순서대로 뽑은 사람들(최대 코트수×4명), ownByCourt: {코트: 그 코트에서 지금 뛰는 사람들}
+  function planFours(cns, waiters, ownByCourt, shuf) {
+    const tpm = todayPartnerMap(), tom = todayOppMap();
+    const ctx = { hist, skillOf, mode: matchModeRaw === "skill" ? "skill" : "balance", todayPairCount: () => 0,
+      partnerToday: (x, y) => tpm[pKey(x, y)] || 0, opponentToday: (x, y) => tom[pKey(x, y)] || 0 };
+    const order = shuf([...cns]);
+    const assigned = {}; order.forEach((cn) => { assigned[cn] = []; });
+    // 실력순으로 뱀(snake) 방식으로 나눠 담아서, 한 코트에 잘하는 사람만/못하는 사람만 몰리지 않게 해요
+    const bySkill = [...waiters].sort((x, y) => skillOf(y.id) - skillOf(x.id));
+    let dir = 1, idx = 0;
+    const step = () => { idx += dir; if (idx >= order.length) { idx = order.length - 1; dir = -1; } else if (idx < 0) { idx = 0; dir = 1; } };
+    bySkill.forEach((p) => {
+      let g = 0;
+      while (assigned[order[idx]].length >= 4 && g++ < order.length * 2) step();
+      assigned[order[idx]].push(p);
+      step();
+    });
+    const out = {};
+    order.forEach((cn) => {
+      const aw = assigned[cn];
+      const k = 4 - aw.length;
+      const own = (ownByCourt[cn] || []).filter((p) => !aw.some((w) => w.id === p.id));
+      if (k > own.length) return;
+      let best = null;
+      const tryFour = (four) => { const r = splitScore(four, ctx); if (r && (!best || r.s < best.s)) best = r; };
+      if (k <= 0) tryFour(aw.slice(0, 4));
+      else if (k === 1) own.forEach((o) => tryFour([...aw, o]));
+      else if (k === 2) { for (let i = 0; i < own.length; i++) for (let j = i + 1; j < own.length; j++) tryFour([...aw, own[i], own[j]]); }
+      else if (k === 3) { for (let i = 0; i < own.length; i++) for (let j = i + 1; j < own.length; j++) for (let l = j + 1; l < own.length; l++) tryFour([...aw, own[i], own[j], own[l]]); }
+      else tryFour(own.slice(0, 4));
+      if (best) out[cn] = { id: uid(), court: Number(cn), teamA: best.a, teamB: best.b, scoreA: "", scoreB: "", done: false };
+    });
+    return out;
+  }
+
   const predictedNext = React.useMemo(() => {
     // 예상 매칭도 기기마다 다르게 나오지 않게, 같은 상황이면 같은 결과가 나오도록 난수를 고정해요
     const _origRandom = Math.random;
@@ -3914,19 +3950,9 @@ function App() {
         const ix = waitOrder.indexOf(x.id), iy = waitOrder.indexOf(y.id);
         return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy);
       }).slice(0, need.length * 4);
-      const shuffledWaiters = [...waiters].sort(() => Math.random() - 0.5);
-      const courtOrder = [...need].sort(() => Math.random() - 0.5);
-      const assigned = {};
-      need.forEach((cn) => { assigned[cn] = []; });
-      shuffledWaiters.forEach((p, i) => { assigned[courtOrder[i % courtOrder.length]].push(p); });
-      need.forEach((cn) => {
-        const own = sim.filter((p) => nowCourt[p.id] === String(cn));
-        const pool = [...assigned[cn], ...own];
-        if (pool.length < 4) return;
-        const { matches } = generateRound(pool, 1, hist, new Set(), skillOf, todayPartnerMap(), todayOppMap());
-        if (matches.length) out[cn] = matches[0];
-      });
-      return out;
+      const ownByCourt = {};
+      need.forEach((cn) => { ownByCourt[cn] = sim.filter((p) => nowCourt[p.id] === String(cn)); });
+      return planFours(need, waiters, ownByCourt, shuffleArray);
     } catch (e) { return {}; } finally { Math.random = _origRandom; }
   }, [predictSig, matchhistory.length]);
 
@@ -3994,18 +4020,9 @@ function App() {
         .filter((p) => !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id) && !inNext.has(p.id))
         .sort((x, y) => { const ix = waitOrder.indexOf(x.id), iy = waitOrder.indexOf(y.id); return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy); })
         .slice(0, cns.length * 4);
-      const assigned = {};
-      cns.forEach((cn) => { assigned[cn] = []; });
-      cand.forEach((p, i) => { assigned[cns[i % cns.length]].push(p); });
-      const out = {};
-      cns.forEach((cn) => {
-        const own = [...nextOf[cn].teamA, ...nextOf[cn].teamB].map((p) => players.find((q) => q.id === p.id) || p);
-        const pool = [...assigned[cn], ...own];
-        if (pool.length < 4) return;
-        const { matches } = generateRound(pool, 1, hist, new Set(), skillOf, todayPartnerMap(), todayOppMap());
-        if (matches.length) out[cn] = matches[0];
-      });
-      return out;
+      const ownByCourt = {};
+      cns.forEach((cn) => { ownByCourt[cn] = [...nextOf[cn].teamA, ...nextOf[cn].teamB].map((p) => players.find((q) => q.id === p.id) || p); });
+      return planFours(cns, cand, ownByCourt, shuffleArray);
     } catch (e) { return {}; } finally { Math.random = _origRandom; }
   }, [predictSig, matchhistory.length]);
 
