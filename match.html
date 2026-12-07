@@ -3703,7 +3703,7 @@ function App() {
   }
 
   const [justShuffled, setJustShuffled] = useState(false);
-  const [previewRounds, setPreviewRounds] = useState(5);
+  const [previewRounds, setPreviewRounds] = useState(10);
   const [previewData, setPreviewData] = useState(null);
   const [pvEdit, setPvEdit] = useState(null); // { kind: "pv"|"plan", round, ref, side, idx }
   const [planOpen, setPlanOpen] = useState(false);
@@ -4044,7 +4044,7 @@ function App() {
   // 화면에 보이던 그대로 시작되게 해요. (바꾸고 싶으면 ✏️로 수정 / 불참·퇴장하면 그 자리만 자동으로 대체돼요)
   const lockBusyRef = useRef(false);
   useEffect(() => {
-    if (!adminOn || lockBusyRef.current) return;
+    if (meetingEndedToday || planActive || lockBusyRef.current) return; // 운영진이 없어도 다음 경기가 미리 잡히도록 모든 기기에서 실행 (겹치면 먼저 저장한 쪽이 이겨요)
     const cns = Object.keys(predictedNext || {}).filter((cn) => {
       const c = courtMatches[cn];
       return c && !c.done && !c.next && !c.friendly && c.date === todayStr() && !lockedCourts.includes(Number(cn)) && !badTeams(predictedNext[cn]);
@@ -4102,7 +4102,7 @@ function App() {
       lockBusyRef.current = false;
     }, 1200);
     return () => clearTimeout(t);
-  }, [predictedNext, predictedNext2, courtMatches, adminOn, lockedCourts]);
+  }, [predictedNext, predictedNext2, courtMatches, adminOn, lockedCourts, meetingEndedToday]);
 
   // 실제로 적용되는 매칭 방식: "번갈아"는 라운드 순서에 따라 평균 ↔ 실력별로 번갈아요
   const matchMode = matchModeRaw === "alt" ? (roundInfo().curRound % 2 === 0 ? "balance" : "skill") : matchModeRaw;
@@ -4506,7 +4506,7 @@ function App() {
     }, () => {});
     return () => unsub();
   }, []);
-  const planActive = false; // 대진표 기능은 정리됐어요 (남아있던 대진표가 다음 게임 예약을 막지 않게 항상 꺼둠)
+  const planActive = plan.date === todayStr() && plan.queue.length > 0; // 오늘 대진표가 남아 있으면 켜짐 (다른 날 것은 무시)
   const predNext = planActive ? {} : predictedNext; // 대진표가 있으면 그 순서가 실제 다음 경기라서, 따로 계산한 "예상"은 숨겨요
   // 📋 대진표 탭을 열면(진행 중인 대진표가 없을 때) 바로 미리 짜서 쭈르륵 보여줘요
   useEffect(() => {
@@ -5532,8 +5532,32 @@ function App() {
         const elsewhere = new Set();
         Object.entries(current).forEach(([cn2, c2]) => { if (String(cn2) !== String(courtNum) && c2 && !c2.done && c2.date === todayStr()) { if (c2.next) [...c2.next.teamA, ...c2.next.teamB].forEach((p) => p && elsewhere.add(p.id)); } });
         const n2ok = !!(cur.next && cur.next2 && !badTeams(cur.next2) && [...cur.next2.teamA, ...cur.next2.teamB].every((p) => players.some((q) => q.id === p.id) && !elsewhere.has(p.id)));
-        const nx = (cur.next && courtNum <= numCourts)
-          ? { id: uid(), court: courtNum, teamA: cur.next.teamA, teamB: cur.next.teamB, scoreA: "", scoreB: "", done: false, date: todayStr(), startedAt: Date.now(), captainId: cur.next.captainId || pickCaptain(cur.next.teamA, cur.next.teamB), ...(n2ok ? { next: cur.next2 } : {}) }
+        // 다음 경기 예약이 없어도 코트를 비워두지 않아요: 지금 비어 있는 사람(대기자 우선)으로 바로 다음 경기를 시작해요.
+        // 대기자가 4명이 안 되면 방금 끝난 사람 중 게임 수가 적은 사람이 모자란 자리를 채워요.
+        let fillNext = null;
+        if (!cur.next && !planActive && courtNum <= numCourts && !cur.friendly && !lockedCourts.includes(Number(courtNum)) && !meetingEndedToday) {
+          try {
+            const busyIds = new Set();
+            Object.entries(current).forEach(([cn3, c3]) => { if (String(cn3) !== String(courtNum) && c3 && !c3.done && c3.date === todayStr()) { [...(c3.teamA || []), ...(c3.teamB || [])].forEach((p) => p && busyIds.add(p.id)); if (c3.next) [...c3.next.teamA, ...c3.next.teamB].forEach((p) => p && busyIds.add(p.id)); } });
+            const justIds = new Set([...cur.teamA, ...cur.teamB].map((p) => p.id));
+            const wo = waitingPlayers.map((p) => p.id);
+            const pool = players.filter((p) => !busyIds.has(p.id) && !justIds.has(p.id) && !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id))
+              .sort((x, y) => { const ix = wo.indexOf(x.id), iy = wo.indexOf(y.id); return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy); });
+            let four = pool.slice(0, 4);
+            if (four.length < 4) {
+              const fillers = players.filter((p) => justIds.has(p.id) && !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id)).sort((x, y) => (x.gamesPlayed || 0) - (y.gamesPlayed || 0) || Math.random() - 0.5);
+              four = [...four, ...fillers.slice(0, 4 - four.length)];
+            }
+            if (four.length === 4) {
+              const prevKey = `${cur.teamA[0].id}|${cur.teamA[1].id}`;
+              const r = splitScore(four, matchCtx, prevKey);
+              if (r) fillNext = { teamA: r.a.map((p) => ({ id: p.id, name: p.name })), teamB: r.b.map((p) => ({ id: p.id, name: p.name })) };
+            }
+          } catch (e) { fillNext = null; }
+        }
+        const nx0 = cur.next || fillNext;
+        const nx = (nx0 && courtNum <= numCourts)
+          ? { id: uid(), court: courtNum, teamA: nx0.teamA, teamB: nx0.teamB, scoreA: "", scoreB: "", done: false, date: todayStr(), startedAt: Date.now(), captainId: nx0.captainId || pickCaptain(nx0.teamA, nx0.teamB), ...(n2ok ? { next: cur.next2 } : {}) }
           : fin;
         claimedNext = nx;
         tx.set(REFS.courtmatches, { data: { ...current, [courtNum]: nx } });
@@ -6622,7 +6646,7 @@ function App() {
           </div>
 
           <div className="bm-seg">
-            {[["auto", "🎲 자동매칭"], ["next", "⏭️ 다음게임"], ["friendly", "🎈 친선"]].map(([k, label]) => (
+            {[["auto", "🎲 자동매칭"], ["plan", "📋 대진표"], ["next", "⏭️ 다음게임"], ["friendly", "🎈 친선"]].map(([k, label]) => (
               <button
                 key={k}
                 onClick={() => setMatchView(k)}
@@ -6987,7 +7011,7 @@ function App() {
             </div>
             <div className="flex items-center gap-2 mt-3">
               <select value={previewRounds} onChange={(e) => setPreviewRounds(Number(e.target.value))} className="text-xs border border-stone-200 rounded-lg px-2 py-2 bg-white">
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((n) => (<option key={n} value={n}>{n}라운드</option>))}
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20].map((n) => (<option key={n} value={n}>{n}라운드</option>))}
               </select>
               <button onClick={planActive ? rebuildPlan : buildPreview} className="flex-1 rounded-lg py-2 text-sm font-bold text-white tap-scale" style={{ backgroundColor: "var(--bc-blue)" }}>
                 {planActive ? "🔄 남은 대진표 다시 짜기" : previewData ? "🔄 다시 짜기" : "📋 미리 짜보기"}
