@@ -2165,7 +2165,7 @@ function App() {
     }
   });
   const [players, setPlayers] = useState([]);
-  const [matchView, setMatchView] = useState("auto"); // auto | friendly
+  const [matchView, setMatchView] = useState("board"); // board | auto | plan | next | friendly
   const [attendOpen, setAttendOpen] = useState(true);
   const [stPick, setStPick] = useState("");
   const [stFull, setStFull] = useState({});
@@ -5458,6 +5458,41 @@ function App() {
   }
 
   // 참석/대진표 탭에서도 바로 점수·승리팀을 넣고 다음 경기를 시작할 수 있게 하는 작은 조작부 (매칭 탭 코트 카드와 같은 함수를 써요)
+  // 📺 한눈에 화면용: 큰 +/- 버튼으로 점수를 바로 올려요 (누구나 가능, 25점이면 자동 종료)
+  function boardScoreControls(cn) {
+    const cm = courtMatches[cn];
+    const live = cm && !cm.done && cm.date === todayStr() && !cm.friendly ? cm : null;
+    if (!live || meetingEndedToday || lockedCourts.includes(cn)) return miniCourtControls(cn);
+    const val = (v) => (v === "" || v == null ? 0 : Number(v));
+    const set = (side, n) => updateScore(cn, side, String(Math.max(0, Math.min(30, n))));
+    const hasScore = live.scoreA !== "" && live.scoreB !== "" && live.scoreA != null && live.scoreB != null && live.scoreA !== live.scoreB;
+    const Step = ({ side, team }) => (
+      <div className="flex-1 rounded-xl py-2 px-1 text-center" style={{ backgroundColor: side === "A" ? "#EEF4FF" : "#FFF1EE" }}>
+        <p className="text-[10px] font-bold" style={{ color: side === "A" ? "var(--bc-blue)" : "#D9543F" }}>{side}팀</p>
+        <div className="flex items-center justify-center gap-2 mt-0.5">
+          <button onClick={() => set(side === "A" ? "scoreA" : "scoreB", val(side === "A" ? live.scoreA : live.scoreB) - 1)} className="w-9 h-9 rounded-full bg-white border border-stone-200 text-lg font-black text-stone-500 tap-scale">−</button>
+          <span className="text-3xl font-black text-stone-800 w-10 tabular-nums">{val(side === "A" ? live.scoreA : live.scoreB)}</span>
+          <button onClick={() => set(side === "A" ? "scoreA" : "scoreB", val(side === "A" ? live.scoreA : live.scoreB) + 1)} className="w-9 h-9 rounded-full text-lg font-black text-white tap-scale" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
+        </div>
+      </div>
+    );
+    return (
+      <div className="mt-2 space-y-2">
+        <div className="flex gap-2"><Step side="A" /><Step side="B" /></div>
+        {pendingAutoFinish[cn] && (
+          <div className="rounded-xl px-3 py-2 flex items-center justify-between gap-2" style={{ backgroundColor: "#FFFBEA", border: "1px solid #FFD54F" }}>
+            <p className="text-xs font-semibold" style={{ color: "#B98900" }}>⏳ {autoFinishDelaySec}초 뒤 자동 종료돼요</p>
+            <button onClick={() => cancelAutoFinish(cn)} className="text-xs font-bold px-3 py-1.5 rounded-full shrink-0" style={{ backgroundColor: "#B98900", color: "#fff" }}>잠깐, 아직이에요</button>
+          </div>
+        )}
+        <div className="flex gap-2">
+          <button onClick={() => finishMatch(cn)} disabled={finishingCourt === cn || !hasScore} className="flex-1 rounded-lg py-2 text-xs font-bold text-white disabled:opacity-40" style={{ backgroundColor: "var(--bc-blue)" }}>{finishingCourt === cn ? "기록하는 중..." : hasScore ? "✓ 결과 기록하고 다음 경기" : "점수를 올려주세요"}</button>
+          {!hasScore && <button onClick={() => finishMatch(cn, true)} disabled={finishingCourt === cn} className="rounded-lg px-3 py-2 text-[11px] font-semibold border border-stone-200 text-stone-500">⏭️ 점수 나중에</button>}
+        </div>
+      </div>
+    );
+  }
+
   function miniCourtControls(cn) {
     const cm = courtMatches[cn];
     const live = cm && !cm.done && cm.date === todayStr() ? cm : null;
@@ -6646,7 +6681,7 @@ function App() {
           </div>
 
           <div className="bm-seg">
-            {[["auto", "🎲 자동매칭"], ["plan", "📋 대진표"], ["next", "⏭️ 다음게임"], ["friendly", "🎈 친선"]].map(([k, label]) => (
+            {[["board", "📺 한눈에"], ["auto", "🎲 자동"], ["plan", "📋 대진표"], ["next", "⏭️ 다음"], ["friendly", "🎈 친선"]].map(([k, label]) => (
               <button
                 key={k}
                 onClick={() => setMatchView(k)}
@@ -7195,6 +7230,73 @@ function App() {
             );
           })()}
 
+          {matchView === "board" && (() => {
+            // 📺 오늘 경기 한눈에 — 코트별로 "지금 · 다음 · 다다음"을 한 화면에서 보고, 누구든 바로 점수를 넣을 수 있어요.
+            const nmj = (t) => (t || []).map((p) => p.name).join(" · ");
+            const mine = (t) => !!myId && (t || []).some((p) => p.id === myId);
+            const courts = Array.from({ length: numCourts }, (_, i) => i + 1);
+            const planList = planActive ? plan.queue.slice(0, numCourts * 2) : [];
+            const myLines = [];
+            courts.forEach((cn) => {
+              const c = courtMatches[cn]; const live = c && !c.done && c.date === todayStr() && !c.friendly ? c : null;
+              if (!live) return;
+              if (mine([...live.teamA, ...live.teamB])) myLines.push(`${cn}코트 · 지금 경기 중`);
+              const nx = live.next || (planActive ? null : predictedNext[cn]);
+              if (nx && mine([...nx.teamA, ...nx.teamB])) myLines.push(`${cn}코트 · 다음 경기`);
+              const n2 = live.next2 || (planActive ? null : predictedNext2[cn]);
+              if (n2 && mine([...n2.teamA, ...n2.teamB])) myLines.push(`${cn}코트 · 다다음 경기`);
+            });
+            planList.forEach((q, i) => { if (mine([...q.teamA, ...q.teamB])) myLines.push(i < numCourts ? "다음 경기 (대진표)" : "다다음 경기 (대진표)"); });
+            const Row = ({ label, color, t, note }) => (
+              <div className="rounded-xl px-3 py-2" style={{ backgroundColor: color }}>
+                <p className="text-[10px] font-bold text-stone-500">{label}{note ? <span className="font-normal text-stone-400"> · {note}</span> : null}</p>
+                <p className="text-[13px] font-semibold text-stone-800 leading-snug">
+                  <span style={mine(t.teamA) ? { color: "var(--bc-blue)" } : {}}>{nmj(t.teamA)}</span>
+                  <span className="text-stone-400 font-normal"> vs </span>
+                  <span style={mine(t.teamB) ? { color: "var(--bc-blue)" } : {}}>{nmj(t.teamB)}</span>
+                </p>
+              </div>
+            );
+            return (<ErrorBoundary>
+              {myLines.length > 0 && (
+                <div className="rounded-2xl p-3" style={{ backgroundColor: "#EAF1FF", border: "1px solid #C9DAFF" }}>
+                  <p className="text-xs font-black" style={{ color: "var(--bc-blue)" }}>⭐ 내 경기</p>
+                  <p className="text-[12px] text-stone-700 mt-0.5">{myLines.join(" / ")}</p>
+                </div>
+              )}
+              <p className="text-[11px] text-stone-400 px-1">누구든 점수를 바로 넣을 수 있어요. 25점이 되면 자동으로 끝나고 다음 경기가 시작돼요.</p>
+              {courts.map((cn) => {
+                const c = courtMatches[cn];
+                const live = c && !c.done && c.date === todayStr() && !c.friendly ? c : null;
+                const nx = live ? (live.next || (planActive ? null : predictedNext[cn])) : null;
+                const n2 = live ? (live.next2 || (planActive ? null : predictedNext2[cn])) : null;
+                return (
+                  <div key={cn} className="bc-card p-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-base font-black text-stone-800">{cn}코트</p>
+                      <span className="text-[11px] font-bold rounded-full px-2.5 py-1" style={live ? { backgroundColor: "#E7F8EC", color: "#15803D" } : { backgroundColor: "#F1F3F7", color: "#6C7A99" }}>{lockedCourts.includes(cn) ? "🔒 잠김" : live ? "🟢 경기중" : "빈 코트"}</span>
+                    </div>
+                    {live && <div className="mt-2"><Row label="🏸 지금" color="#F4F8FF" t={live} /></div>}
+                    {boardScoreControls(cn)}
+                    {nx && <div className="mt-2"><Row label="⏭️ 다음" color="#FFF9E5" t={nx} note={live.next ? "확정" : "예상"} /></div>}
+                    {n2 && <div className="mt-1.5"><Row label="🔮 다다음" color="#F6F6F9" t={n2} note={live.next2 ? "확정" : "예상"} /></div>}
+                  </div>
+                );
+              })}
+              {planActive && (
+                <div className="bc-card p-4">
+                  <p className="text-sm font-black text-stone-800">📋 이어서 시작할 경기 (대진표 순서)</p>
+                  <div className="mt-2 space-y-1.5">
+                    {planList.map((q, i) => <Row key={q.id} label={i < numCourts ? `⏭️ 다음 ${i + 1}` : `🔮 다다음 ${i - numCourts + 1}`} color={i < numCourts ? "#FFF9E5" : "#F6F6F9"} t={q} note={`${q.round}R`} />)}
+                  </div>
+                </div>
+              )}
+              <div className="bc-card p-4">
+                <p className="text-sm font-black text-stone-800">⏳ 대기 {waitingPlayers.length}명</p>
+                <p className="text-[12px] text-stone-500 mt-1 leading-relaxed">{waitingPlayers.length ? waitingPlayers.map((p) => p.name).join(" · ") : "대기 중인 사람이 없어요"}</p>
+              </div>
+            </ErrorBoundary>);
+          })()}
           {matchView === "auto" && (<>
           {adminOn && courtLog.length > 0 && (
             <details className="rounded-2xl border border-stone-200 bg-white p-3">
