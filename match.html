@@ -4781,6 +4781,8 @@ function App() {
     try {
       const slim = (p) => ({ id: p.id, name: p.name });
       const predicted = predictedNext;
+      const predicted2 = predictedNext2;
+      const kind = edit && edit.key === "next2" ? "next2" : "next";
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(REFS.courtmatches);
         const cur = (snap.data() || {}).data || {};
@@ -4792,35 +4794,46 @@ function App() {
           const a = pr.teamA.map(slim), b = pr.teamB.map(slim);
           out[cn] = { ...c, next: { teamA: a, teamB: b, captainId: (a[0] || {}).id || null } };
         });
+        // 다다음을 고치는 경우: 예상 다다음도 먼저 확정해요
+        if (kind === "next2" && edit) {
+          const c = out[edit.court];
+          const pr2 = predicted2[edit.court];
+          if (c && c.next && !c.next2 && pr2) out[edit.court] = { ...c, next2: { teamA: pr2.teamA.map(slim), teamB: pr2.teamB.map(slim) } };
+        }
         if (!edit) { tx.set(REFS.courtmatches, { data: out }); return; }
         const cand = players.find((p) => p.id === candId);
         const tgt = out[edit.court];
-        if (!cand || !tgt || !tgt.next) return;
+        if (!cand || !tgt || !tgt[kind]) return;
         const key = edit.side === "A" ? "teamA" : "teamB";
-        const old = tgt.next[key][edit.idx];
+        const old = tgt[kind][key][edit.idx];
         if (!old || old.id === cand.id) return;
-        // 후보가 다른 "다음 경기" 칸에 이미 있으면 서로 자리를 바꿔요
+        // 후보가 다른 예약 칸(다음/다다음)에 이미 있으면 서로 자리를 바꿔요
         let where = null;
         Object.entries(out).forEach(([cn, c]) => {
-          if (!c || c.done || c.date !== todayStr() || !c.next) return;
-          ["teamA", "teamB"].forEach((k) => c.next[k].forEach((p, i) => { if (p.id === cand.id) where = { cn, k, i }; }));
+          if (!c || c.done || c.date !== todayStr()) return;
+          ["next", "next2"].forEach((kk) => {
+            if (!c[kk]) return;
+            if (String(cn) === String(edit.court) && kk === kind) return;
+            ["teamA", "teamB"].forEach((k) => c[kk][k].forEach((p, i) => { if (p.id === cand.id) where = { cn, kk, k, i }; }));
+          });
         });
         const nowAt = {};
         Object.entries(out).forEach(([cn, c]) => { if (c && !c.done && c.date === todayStr() && !c.friendly) [...c.teamA, ...c.teamB].forEach((p) => { nowAt[p.id] = String(cn); }); });
         const okAt = (id, cn) => !nowAt[id] || nowAt[id] === String(cn);
-        if (!okAt(cand.id, edit.court) || (where && !okAt(old.id, where.cn))) { throw new Error("그 사람은 지금 다른 코트에서 뛰고 있어서 이 코트 다음 경기에 못 넣어요."); }
-        const put = (cn, k, i, person) => {
+        // 다음 경기 칸에 넣을 때만 "지금 다른 코트에서 뛰는 사람" 제한 (다다음은 그때쯤이면 끝나 있어요)
+        if ((kind === "next" && !okAt(cand.id, edit.court)) || (where && where.kk === "next" && !okAt(old.id, where.cn))) { throw new Error("그 사람은 지금 다른 코트에서 뛰고 있어서 이 코트 다음 경기에 못 넣어요."); }
+        const put = (cn, kk, k, i, person) => {
           const c = out[cn];
-          const arr = c.next[k].map((p, j) => (j === i ? slim(person) : p));
-          out[cn] = { ...c, next: { ...c.next, [k]: arr } };
+          const arr = c[kk][k].map((p, j) => (j === i ? slim(person) : p));
+          out[cn] = { ...c, [kk]: { ...c[kk], [k]: arr } };
         };
-        put(edit.court, key, edit.idx, cand);
-        if (where) put(where.cn, where.k, where.i, old);
+        put(edit.court, kind, key, edit.idx, cand);
+        if (where) put(where.cn, where.kk, where.k, where.i, old);
         tx.set(REFS.courtmatches, { data: out });
       });
       setNextEdit(null);
     } catch (e) {
-      appAlert("⚠️ 다음 게임 수정 중 오류: " + (e && e.message ? e.message : String(e)));
+      appAlert("⚠️ 게임 수정 중 오류: " + (e && e.message ? e.message : String(e)));
     }
     setNextBusy(false);
   }
@@ -5673,7 +5686,24 @@ function App() {
         // 미리 정해둔 다다음 경기는 그대로 다음 경기 예약으로 올라가요 (참석 중이고 다른 코트와 안 겹칠 때만)
         const elsewhere = new Set();
         Object.entries(current).forEach(([cn2, c2]) => { if (String(cn2) !== String(courtNum) && c2 && !c2.done && c2.date === todayStr()) { if (c2.next) [...c2.next.teamA, ...c2.next.teamB].forEach((p) => p && elsewhere.add(p.id)); } });
-        const n2ok = !!(cur.next && cur.next2 && !badTeams(cur.next2) && [...cur.next2.teamA, ...cur.next2.teamB].every((p) => players.some((q) => q.id === p.id) && !elsewhere.has(p.id)));
+        // 다다음 → 다음으로 올릴 때: 겹치거나 빠진 사람이 있어도 통째로 버리지 않고, 그 자리만 대기자로 바꿔서 나머지 3명은 그대로 올려요
+        let n2fixed = null;
+        if (cur.next && cur.next2 && !badTeams(cur.next2)) {
+          const badP = (p) => !players.some((q) => q.id === p.id) || elsewhere.has(p.id);
+          const all2 = [...cur.next2.teamA, ...cur.next2.teamB];
+          if (!all2.some(badP)) n2fixed = cur.next2;
+          else {
+            const busyNow = new Set();
+            Object.entries(current).forEach(([cn4, c4]) => { if (String(cn4) !== String(courtNum) && c4 && !c4.done && c4.date === todayStr()) [...(c4.teamA || []), ...(c4.teamB || [])].forEach((p) => p && busyNow.add(p.id)); });
+            const used = new Set(all2.filter((p) => !badP(p)).map((p) => p.id));
+            const pool2 = waitingPlayers.filter((p) => !used.has(p.id) && !busyNow.has(p.id) && !elsewhere.has(p.id) && !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id));
+            let k = 0, okAll = true;
+            const swap = (p) => { if (!badP(p)) return p; const r = pool2[k++]; if (!r) { okAll = false; return p; } return { id: r.id, name: r.name }; };
+            const nA = cur.next2.teamA.map(swap), nB = cur.next2.teamB.map(swap);
+            if (okAll) n2fixed = { ...cur.next2, teamA: nA, teamB: nB };
+          }
+        }
+        const n2ok = !!n2fixed;
         // 다음 경기 예약이 없어도 코트를 비워두지 않아요: 지금 비어 있는 사람(대기자 우선)으로 바로 다음 경기를 시작해요.
         // 대기자가 4명이 안 되면 방금 끝난 사람 중 게임 수가 적은 사람이 모자란 자리를 채워요.
         let fillNext = null;
@@ -5699,7 +5729,7 @@ function App() {
         }
         const nx0 = cur.next || fillNext;
         const nx = (nx0 && courtNum <= numCourts)
-          ? { id: uid(), court: courtNum, teamA: nx0.teamA, teamB: nx0.teamB, scoreA: nx0.scoreA != null ? nx0.scoreA : "", scoreB: nx0.scoreB != null ? nx0.scoreB : "", done: false, date: todayStr(), startedAt: Date.now(), captainId: nx0.captainId || pickCaptain(nx0.teamA, nx0.teamB), ...(n2ok ? { next: cur.next2 } : {}) }
+          ? { id: uid(), court: courtNum, teamA: nx0.teamA, teamB: nx0.teamB, scoreA: nx0.scoreA != null ? nx0.scoreA : "", scoreB: nx0.scoreB != null ? nx0.scoreB : "", done: false, date: todayStr(), startedAt: Date.now(), captainId: nx0.captainId || pickCaptain(nx0.teamA, nx0.teamB), ...(n2ok ? { next: n2fixed } : {}) }
           : fin;
         claimedNext = nx;
         tx.set(REFS.courtmatches, { data: { ...current, [courtNum]: nx } });
@@ -7873,11 +7903,13 @@ function App() {
             const nextCourtOf = {};
             nums.forEach((cn) => { const nx0 = courtMatches[cn].next || predNext[cn]; if (nx0) [...nx0.teamA, ...nx0.teamB].forEach((p) => { nextCourtOf[p.id] = cn; }); });
             const candidatesFor = (edit) => {
-              const nx0 = courtMatches[edit.court].next || predNext[edit.court];
+              const is2 = edit.key === "next2";
+              const nx0 = is2 ? (courtMatches[edit.court].next2 || predictedNext2[edit.court]) : (courtMatches[edit.court].next || predNext[edit.court]);
               const old = nx0 ? (edit.side === "A" ? nx0.teamA : nx0.teamB)[edit.idx] : null;
               return players.filter((p) => {
                 if (leftEarly[p.id] || excluded.includes(p.id) || restWish[p.id]) return false;
                 if (old && p.id === old.id) return false;
+                if (is2) return true;
                 if (nowCourtOf[p.id] && nowCourtOf[p.id] !== edit.court) return false;
                 const nc = nextCourtOf[p.id];
                 if (nc && old && nowCourtOf[old.id] && nowCourtOf[old.id] !== nc) return false;
@@ -7885,11 +7917,12 @@ function App() {
               }).sort((a, b) => (waitRankOf[a.id] || 9999) - (waitRankOf[b.id] || 9999) || a.name.localeCompare(b.name, "ko"));
             };
             const anyPred = nums.some((cn) => !courtMatches[cn].next && predNext[cn]);
-            const NameBtn = ({ cn, side, idx, p }) => {
-              const sel = nextEdit && nextEdit.court === cn && nextEdit.side === side && nextEdit.idx === idx;
+            const NameBtn = ({ cn, side, idx, p, k2 }) => {
+              const ek = k2 ? "next2" : "next";
+              const sel = nextEdit && nextEdit.court === cn && nextEdit.side === side && nextEdit.idx === idx && (nextEdit.key || "next") === ek;
               return (
                 <button
-                  onClick={() => adminOn ? setNextEdit(sel ? null : { court: cn, side, idx }) : null}
+                  onClick={() => adminOn ? setNextEdit(sel ? null : { court: cn, side, idx, key: ek }) : null}
                   className="px-2.5 py-1 rounded-full text-sm border"
                   style={sel ? { backgroundColor: "var(--bc-navy)", color: "#fff", borderColor: "var(--bc-navy)" } : { borderColor: "var(--bc-line)", color: "#334155", backgroundColor: "#fff" }}
                 >{p.name}{adminOn && !sel ? " ✎" : ""}</button>
@@ -7928,7 +7961,7 @@ function App() {
                               <span className="text-xs text-stone-400">vs</span>
                               {nx.teamB.map((p, i) => <NameBtn key={p.id} cn={cn} side="B" idx={i} p={p} />)}
                             </div>
-                            {nextEdit && nextEdit.court === cn && (
+                            {nextEdit && nextEdit.court === cn && nextEdit.key !== "next2" && (
                               <div className="mt-3 pt-3 border-t" style={{ borderColor: "rgba(0,0,0,0.08)" }}>
                                 <p className="text-[11px] text-stone-500 mb-1.5">누구로 바꿀까요? 추천 순서대로예요 (⭐ = 대기 1~4순위, 오래 쉰 사람 먼저). 이미 다른 다음 경기에 있으면 서로 자리가 바뀌어요.</p>
                                 <div className="flex flex-wrap gap-1.5">
@@ -7945,9 +7978,32 @@ function App() {
                         ) : (
                           <p className="text-xs text-stone-400">{planActive ? "📌 대진표가 켜져 있어서 이 코트는 대진표 순서대로 시작돼요. 위쪽 초록 상자의 대진표 지우기 버튼을 누르면 다음 게임 미리보기가 켜져요." : "⏭️ 다음 게임을 짤 인원이 아직 모자라요."}</p>
                         )}
-                        {nx && (c.next2 || predictedNext2[cn]) && (
-                          <p className="text-[11px] text-stone-500 rounded-xl px-3 py-2" style={{ backgroundColor: "#F8FAFC", border: "1px dashed #CBD5E1" }}>{c.next2 ? "📌 다다음 경기(확정)" : "🔮 다다음 경기(예상)"} · {(c.next2 || predictedNext2[cn]).teamA.map(nm).join(" · ")} <span className="text-stone-300">vs</span> {(c.next2 || predictedNext2[cn]).teamB.map(nm).join(" · ")}</p>
-                        )}
+                        {nx && (c.next2 || predictedNext2[cn]) && (() => {
+                          const n2x = c.next2 || predictedNext2[cn];
+                          return (
+                            <div className="rounded-xl p-3" style={{ backgroundColor: "#F8FAFC", border: "1px dashed #CBD5E1" }}>
+                              <p className="text-[11px] font-bold mb-1.5 text-stone-500">{c.next2 ? "📌 다다음 경기 (확정)" : "🔮 다다음 경기 (예상 · 이름 눌러 바꾸면 확정돼요)"}</p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {n2x.teamA.map((p, i) => <NameBtn key={p.id} cn={cn} side="A" idx={i} p={p} k2 />)}
+                                <span className="text-xs text-stone-400">vs</span>
+                                {n2x.teamB.map((p, i) => <NameBtn key={p.id} cn={cn} side="B" idx={i} p={p} k2 />)}
+                              </div>
+{nextEdit && nextEdit.court === cn && nextEdit.key === "next2" && (
+                                <div className="mt-3 pt-3 border-t" style={{ borderColor: "rgba(0,0,0,0.08)" }}>
+                                  <p className="text-[11px] text-stone-500 mb-1.5">누구로 바꿀까요? 다다음 경기예요. 추천 순서대로예요 (⭐ = 대기 1~4순위, 오래 쉰 사람 먼저). 이미 다른 다음 경기에 있으면 서로 자리가 바뀌어요.</p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {candidatesFor(nextEdit).map((p) => (
+                                      <button key={p.id} disabled={nextBusy} onClick={() => editNextGame(nextEdit, p.id)} className="px-2.5 py-1 rounded-full text-xs border bg-white disabled:opacity-50" style={{ borderColor: "var(--bc-line)", color: "#475569" }}>
+                                        {p.name}<span className="text-stone-400"> · {where[p.id] || "대기"} · {prioText(p.id)}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <button onClick={() => setNextEdit(null)} className="mt-2 text-xs text-stone-400 underline">취소</button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   );
