@@ -61,7 +61,8 @@ function MatchTab({ data, q }) {
   const inTeams = (c) => [...c.teamA, ...c.teamB].some((n) => n.includes(q));
   const nx = (c) => c.next || c.nextPred;
   const inNext = (c) => nx(c) && [...nx(c).teamA, ...nx(c).teamB].some((n) => n.includes(q));
-  const mine = hasQ ? courts.filter((c) => inTeams(c) || inNext(c)) : [];
+  const inNext2 = (c) => c.next2 && [...c.next2.teamA, ...c.next2.teamB].some((n) => n.includes(q));
+  const mine = hasQ ? courts.filter((c) => inTeams(c) || inNext(c) || inNext2(c)) : [];
   return (
     <div className="space-y-3">
       {hasQ && (
@@ -73,10 +74,12 @@ function MatchTab({ data, q }) {
             mine.map((c) => {
               const now = inTeams(c);
               const nxt = inNext(c);
+              const nxt2 = inNext2(c);
               return (
                 <div key={c.court} className="text-sm text-stone-700 mb-1">
                   {now && <p>🟢 <b>{c.court}코트</b>에서 경기 중: {c.teamA.join(" + ")} <span className="text-stone-400">vs</span> {c.teamB.join(" + ")}</p>}
                   {nxt && <p>{c.next ? "⏭️" : "🔮"} <b>{c.court}코트</b> 다음 경기{c.next ? "" : "(예상)"}: {nx(c).teamA.join(" + ")} <span className="text-stone-400">vs</span> {nx(c).teamB.join(" + ")}</p>}
+                  {nxt2 && <p>⏭️⏭️ <b>{c.court}코트</b> 다다음 경기: {c.next2.teamA.join(" + ")} <span className="text-stone-400">vs</span> {c.next2.teamB.join(" + ")}</p>}
                 </div>
               );
             })
@@ -104,6 +107,17 @@ function MatchTab({ data, q }) {
             </div>
             {c.scoreA !== "" && c.scoreB !== "" && c.scoreA != null && c.scoreB != null && (
               <p className="text-center text-lg font-bold mt-2 scorefont">{c.scoreA} : {c.scoreB}</p>
+            )}
+            {c.next && c.next.scoreA !== "" && c.next.scoreA != null && <p className="text-[11px] text-stone-500 mt-1 text-center">다음 경기 미리 입력된 점수 {c.next.scoreA} : {c.next.scoreB}</p>}
+            {c.next2 && (
+              <div className="mt-2 rounded-xl px-3 py-2 border text-xs text-stone-700" style={{ borderColor: "var(--bc-line)", backgroundColor: "#FEF9C3" }}>
+                <span className="font-bold" style={{ color: "var(--bc-navy)" }}>⏭️⏭️ 다다음 경기 </span>
+                {c.next2.teamA.join(" + ")} <span className="text-stone-400">vs</span> {c.next2.teamB.join(" + ")}
+                {c.next2.scoreA !== "" && c.next2.scoreA != null && <span className="text-stone-500"> ({c.next2.scoreA}:{c.next2.scoreB})</span>}
+              </div>
+            )}
+            {c.court !== "친선" && (
+              <a href="match.html" className="block mt-3 text-center rounded-xl py-2.5 text-xs font-bold text-white" style={{ backgroundColor: "var(--bc-navy)" }}>📺 점수 입력하러 가기 (한눈에 보기)</a>
             )}
             {!nx(c) && (data.plan || []).length > 0 && c.court !== "친선" && (
               <div className="mt-3 rounded-xl px-3 py-2 border text-xs text-stone-700" style={{ borderColor: "var(--bc-line)", backgroundColor: "#F1F5F9" }}>⏭️ 다음 경기는 아래 <b>앞으로의 대진표</b> 순서대로 진행돼요</div>

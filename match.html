@@ -4835,7 +4835,8 @@ function App() {
         teamB: (m.teamB || []).map((p) => p.name),
         scoreA: clean(m.scoreA),
         scoreB: clean(m.scoreB),
-        next: m.next ? { teamA: m.next.teamA.map((p) => p.name), teamB: m.next.teamB.map((p) => p.name) } : null,
+        next: m.next ? { teamA: m.next.teamA.map((p) => p.name), teamB: m.next.teamB.map((p) => p.name), scoreA: clean(m.next.scoreA), scoreB: clean(m.next.scoreB) } : null,
+        next2: m.next && m.next2 ? { teamA: m.next2.teamA.map((p) => p.name), teamB: m.next2.teamB.map((p) => p.name), scoreA: clean(m.next2.scoreA), scoreB: clean(m.next2.scoreB) } : null,
         nextPred: !m.next && !m.friendly && predNext[cn] ? { teamA: predNext[cn].teamA.map((p) => p.name), teamB: predNext[cn].teamB.map((p) => p.name) } : null,
       }))
       .sort((a, b) => String(a.court).localeCompare(String(b.court), "ko", { numeric: true }));
