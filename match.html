@@ -2051,10 +2051,15 @@ function ShuttlecockPanel({ players, myId, adminOn }) {
       const ex = today.exempt || {};
       const list = players.filter((p) => !ex[p.id]).sort((a, b) => a.name.localeCompare(b.name, "ko"));
       const assign = {}; const names = {};
-      const size = Math.ceil(list.length / cids.length);
-      list.forEach((p, i) => { assign[p.id] = cids[Math.min(cids.length - 1, Math.floor(i / size))]; names[p.id] = p.name; });
-      // 담당자 본인은 자기 거 본인이 내니까 본인에게 배정
-      cids.forEach((c) => { if (assign[c]) assign[c] = c; });
+      const cnt = {};
+      cids.forEach((c) => { cnt[c] = 0; });
+      // 담당자 본인 것은 본인이 걷고, 나머지는 사람 수가 고르게 되도록 가장 적은 담당자에게 차례로 배정해요
+      list.forEach((p) => { names[p.id] = p.name; if (cnt[p.id] !== undefined) { assign[p.id] = p.id; cnt[p.id]++; } });
+      list.forEach((p) => {
+        if (assign[p.id]) return;
+        const c = cids.reduce((best, x) => (cnt[x] < cnt[best] ? x : best), cids[0]);
+        assign[p.id] = c; cnt[c]++;
+      });
       return { ...today, assign, names };
     });
   }
@@ -3090,8 +3095,8 @@ function App() {
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
       const a = list[i], b = list[j];
       if (a.date !== b.date || String(a.court) === String(b.court)) continue;
-      const ta = toMin(a.time), tb = toMin(b.time);
-      if (ta == null || tb == null || Math.abs(ta - tb) > 2) continue;
+      // 점수를 나중에 한꺼번에 입력하면 "기록 시각"이 비슷해져서 가짜 경고가 떠요 → 경기 "시작 시각"으로만 판단해요 (시작 시각 없는 옛 기록은 확인 불가라 경고 안 함)
+      if (!a.startedAt || !b.startedAt || Math.abs(a.startedAt - b.startedAt) > 5 * 60 * 1000) continue;
       const ida = new Set([...(a.teamA || []), ...(a.teamB || [])].map((p) => p.id));
       const shared = [...(b.teamA || []), ...(b.teamB || [])].filter((p) => ida.has(p.id)).map((p) => p.name);
       if (shared.length) out.push({ a, b, shared });
