@@ -1144,6 +1144,51 @@ function ScorePick({ value, onPick, big }) {
   );
 }
 
+// ※ 화면이 다시 그려질 때마다 새로 만들어지면 스크롤 선택창이 닫히고 깜빡이므로, 아래 두 개는 컴포넌트 밖(고정)에 둬요
+function BoardStep({ side, cn, live, shown, setScore }) {
+  const cur = shown(cn, "live", side, side === "A" ? live.scoreA : live.scoreB);
+  return (
+    <div className="flex-1 rounded-xl py-2 px-1 text-center" style={{ backgroundColor: side === "A" ? "#EEF4FF" : "#FFF1EE" }}>
+      <p className="text-[10px] font-bold" style={{ color: side === "A" ? "var(--bc-blue)" : "#D9543F" }}>{side}팀</p>
+      <div className="flex items-center justify-center gap-1.5 mt-0.5">
+        <button onClick={() => setScore(cn, "live", side, cur - 1)} className="w-9 h-9 rounded-full bg-white border border-stone-200 text-lg font-black text-stone-500 tap-scale">−</button>
+        <ScorePick value={cur} onPick={(n) => setScore(cn, "live", side, n)} big />
+        <button onClick={() => setScore(cn, "live", side, cur + 1)} className="w-9 h-9 rounded-full text-lg font-black text-white tap-scale" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
+      </div>
+    </div>
+  );
+}
+
+function BoardRow({ label, color, t, note, ctl, myId, shown, setScore }) {
+  const nmj = (x) => (x || []).map((p) => p.name).join(" · ");
+  const mine = (x) => !!myId && (x || []).some((p) => p.id === myId);
+  return (
+    <div className="rounded-xl px-3 py-2" style={{ backgroundColor: color }}>
+      <p className="text-[10px] font-bold text-stone-500">{label}{note ? <span className="font-normal text-stone-400"> · {note}</span> : null}</p>
+      <p className="text-[13px] font-semibold text-stone-800 leading-snug">
+        <span style={mine(t.teamA) ? { color: "var(--bc-blue)" } : {}}>{nmj(t.teamA)}</span>
+        <span className="text-stone-400 font-normal"> vs </span>
+        <span style={mine(t.teamB) ? { color: "var(--bc-blue)" } : {}}>{nmj(t.teamB)}</span>
+      </p>
+      {ctl && (
+        <div className="flex gap-2 mt-1.5">
+          {["A", "B"].map((side) => {
+            const n = shown(ctl.cn, ctl.key, side, side === "A" ? t.scoreA : t.scoreB);
+            return (
+              <div key={side} className="flex-1 flex items-center justify-center gap-1 rounded-lg bg-white/70 py-1">
+                <span className="text-[10px] font-bold text-stone-400">{side}</span>
+                <button onClick={() => setScore(ctl.cn, ctl.key, side, n - 1)} className="w-7 h-7 rounded-full bg-white border border-stone-200 text-sm font-black text-stone-500">−</button>
+                <ScorePick value={n} onPick={(x) => setScore(ctl.cn, ctl.key, side, x)} />
+                <button onClick={() => setScore(ctl.cn, ctl.key, side, n + 1)} className="w-7 h-7 rounded-full text-sm font-black text-white" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EventPanel({ players, roster, skillOf, adminOn, today, back }) {
   const [ev, setEv] = useState(undefined);
   const [busy, setBusy] = useState(false);
@@ -5537,22 +5582,9 @@ function App() {
     const live = cm && !cm.done && cm.date === todayStr() && !cm.friendly ? cm : null;
     if (!live || meetingEndedToday || lockedCourts.includes(cn)) return miniCourtControls(cn);
     const hasScore = live.scoreA !== "" && live.scoreB !== "" && live.scoreA != null && live.scoreB != null && live.scoreA !== live.scoreB;
-    const Step = ({ side }) => {
-      const cur = shownScore(cn, "live", side, side === "A" ? live.scoreA : live.scoreB);
-      return (
-        <div className="flex-1 rounded-xl py-2 px-1 text-center" style={{ backgroundColor: side === "A" ? "#EEF4FF" : "#FFF1EE" }}>
-          <p className="text-[10px] font-bold" style={{ color: side === "A" ? "var(--bc-blue)" : "#D9543F" }}>{side}팀</p>
-          <div className="flex items-center justify-center gap-1.5 mt-0.5">
-            <button onClick={() => setBoardScore(cn, "live", side, cur - 1)} className="w-9 h-9 rounded-full bg-white border border-stone-200 text-lg font-black text-stone-500 tap-scale">−</button>
-            <ScorePick value={cur} onPick={(n) => setBoardScore(cn, "live", side, n)} big />
-            <button onClick={() => setBoardScore(cn, "live", side, cur + 1)} className="w-9 h-9 rounded-full text-lg font-black text-white tap-scale" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
-          </div>
-        </div>
-      );
-    };
     return (
       <div className="mt-2 space-y-2">
-        <div className="flex gap-2"><Step side="A" /><Step side="B" /></div>
+        <div className="flex gap-2"><BoardStep side="A" cn={cn} live={live} shown={shownScore} setScore={setBoardScore} /><BoardStep side="B" cn={cn} live={live} shown={shownScore} setScore={setBoardScore} /></div>
         {pendingAutoFinish[cn] && (
           <div className="rounded-xl px-3 py-2 flex items-center justify-between gap-2" style={{ backgroundColor: "#FFFBEA", border: "1px solid #FFD54F" }}>
             <p className="text-xs font-semibold" style={{ color: "#B98900" }}>⏳ {autoFinishDelaySec}초 뒤 자동 종료돼요</p>
@@ -7321,31 +7353,6 @@ function App() {
               if (n2 && mine([...n2.teamA, ...n2.teamB])) myLines.push(`${cn}코트 · 다다음 경기`);
             });
             planList.forEach((q, i) => { if (mine([...q.teamA, ...q.teamB])) myLines.push(i < numCourts ? "다음 경기 (대진표)" : "다다음 경기 (대진표)"); });
-            const Row = ({ label, color, t, note, ctl }) => (
-              <div className="rounded-xl px-3 py-2" style={{ backgroundColor: color }}>
-                <p className="text-[10px] font-bold text-stone-500">{label}{note ? <span className="font-normal text-stone-400"> · {note}</span> : null}</p>
-                <p className="text-[13px] font-semibold text-stone-800 leading-snug">
-                  <span style={mine(t.teamA) ? { color: "var(--bc-blue)" } : {}}>{nmj(t.teamA)}</span>
-                  <span className="text-stone-400 font-normal"> vs </span>
-                  <span style={mine(t.teamB) ? { color: "var(--bc-blue)" } : {}}>{nmj(t.teamB)}</span>
-                </p>
-                {ctl && (
-                  <div className="flex gap-2 mt-1.5">
-                    {["A", "B"].map((side) => {
-                      const n = shownScore(ctl.cn, ctl.key, side, side === "A" ? t.scoreA : t.scoreB);
-                      return (
-                        <div key={side} className="flex-1 flex items-center justify-center gap-1 rounded-lg bg-white/70 py-1">
-                          <span className="text-[10px] font-bold text-stone-400">{side}</span>
-                          <button onClick={() => setBoardScore(ctl.cn, ctl.key, side, n - 1)} className="w-7 h-7 rounded-full bg-white border border-stone-200 text-sm font-black text-stone-500">−</button>
-                          <ScorePick value={n} onPick={(x) => setBoardScore(ctl.cn, ctl.key, side, x)} />
-                          <button onClick={() => setBoardScore(ctl.cn, ctl.key, side, n + 1)} className="w-7 h-7 rounded-full text-sm font-black text-white" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
             return (<ErrorBoundary>
               {myLines.length > 0 && (
                 <div className="rounded-2xl p-3" style={{ backgroundColor: "#EAF1FF", border: "1px solid #C9DAFF" }}>
@@ -7367,10 +7374,10 @@ function App() {
                       <p className="text-base font-black text-stone-800">{cn}코트</p>
                       <span className="text-[11px] font-bold rounded-full px-2.5 py-1" style={live ? { backgroundColor: "#E7F8EC", color: "#15803D" } : { backgroundColor: "#F1F3F7", color: "#6C7A99" }}>{lockedCourts.includes(cn) ? "🔒 잠김" : live ? "🟢 경기중" : "빈 코트"}</span>
                     </div>
-                    {live && <div className="mt-2"><Row label="🏸 지금" color="#F4F8FF" t={live} /></div>}
+                    {live && <div className="mt-2"><BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} label="🏸 지금" color="#F4F8FF" t={live} /></div>}
                     {boardScoreControls(cn)}
-                    {nx && <div className="mt-2"><Row label="⏭️ 다음" color="#FFF9E5" t={nx} note={live.next ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={live.next ? { cn, key: "next" } : null} /></div>}
-                    {n2 && <div className="mt-1.5"><Row label="🔮 다다음" color="#F6F6F9" t={n2} note={live.next2 ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={live.next2 ? { cn, key: "next2" } : null} /></div>}
+                    {nx && <div className="mt-2"><BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} label="⏭️ 다음" color="#FFF9E5" t={nx} note={live.next ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={live.next ? { cn, key: "next" } : null} /></div>}
+                    {n2 && <div className="mt-1.5"><BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} label="🔮 다다음" color="#F6F6F9" t={n2} note={live.next2 ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={live.next2 ? { cn, key: "next2" } : null} /></div>}
                   </div>
                 );
               })}
@@ -7378,7 +7385,7 @@ function App() {
                 <div className="bc-card p-4">
                   <p className="text-sm font-black text-stone-800">📋 이어서 시작할 경기 (대진표 순서)</p>
                   <div className="mt-2 space-y-1.5">
-                    {planList.map((q, i) => <Row key={q.id} label={i < numCourts ? `⏭️ 다음 ${i + 1}` : `🔮 다다음 ${i - numCourts + 1}`} color={i < numCourts ? "#FFF9E5" : "#F6F6F9"} t={q} note={`${q.round}R`} />)}
+                    {planList.map((q, i) => <BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} key={q.id} label={i < numCourts ? `⏭️ 다음 ${i + 1}` : `🔮 다다음 ${i - numCourts + 1}`} color={i < numCourts ? "#FFF9E5" : "#F6F6F9"} t={q} note={`${q.round}R`} />)}
                   </div>
                 </div>
               )}
