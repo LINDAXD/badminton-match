@@ -2332,7 +2332,8 @@ function App() {
 
     const unsub3b = REFS.leftearly.onSnapshot((snap) => {
       const data = snap.data();
-      setLeftEarly(data && data.data ? data.data : {});
+      // '운동 종료'는 오늘 것만 인정해요 (날짜 표시가 없거나 어제 이전 것은 무시 → 전날 눌린 게 오늘까지 남던 문제 방지)
+      setLeftEarly(data && data.data && data.date === todayStr() ? data.data : {});
     });
 
     const unsub4 = REFS.matchhistory.onSnapshot((snap) => {
@@ -3162,9 +3163,16 @@ function App() {
       });
       // 지금 경기 중인 사람은 일정에서 취소했더라도, 진행 중인 경기가 안 깨지게 그대로 유지해줘요
       const stickyKept = prev.filter((p) => sticky.some((q) => q.id === p.id));
-      const stillPlaying = prev.filter((p) => {
-        if (attendeeIds.has(p.id) || String(p.id).startsWith("guest_")) return false;
-        return Object.values(courtMatches).some((m) => m && !m.done && m.date === todayStr() && [...m.teamA, ...m.teamB].some((x) => x.id === p.id));
+      // 지금 경기 중인 사람은 참석 기록에 없어도 명단에 꼭 넣어요 (새로고침 직후에도 "12명 경기 중인데 8명 참석" 같은 어긋남이 없게)
+      const stillPlaying = [];
+      const spSeen = new Set();
+      Object.values(courtMatches).forEach((m) => {
+        if (!m || m.done || m.date !== todayStr()) return;
+        [...(m.teamA || []), ...(m.teamB || [])].forEach((x) => {
+          if (!x || attendeeIds.has(x.id) || spSeen.has(x.id) || keptGuests.some((g) => g.id === x.id)) return;
+          spSeen.add(x.id);
+          stillPlaying.push(prev.find((p) => p.id === x.id) || { id: x.id, name: x.name, gamesPlayed: 0, wins: 0, losses: 0 });
+        });
       });
       const next = [...attendingMembers, ...stickyKept.filter((p) => !attendingMembers.some((a) => a.id === p.id)), ...keptGuests, ...stillPlaying];
       // 실제로 뭔가 달라졌을 때만 새 배열을 반환해서 불필요한 리렌더를 줄여요
@@ -3531,20 +3539,20 @@ function App() {
       pullFromLiveMatchIfPlaying(member.id, member.name);
     }
     setLeftEarly(next);
-    REFS.leftearly.set({ data: next }).catch(() => {});
+    REFS.leftearly.set({ data: next, date: todayStr() }).catch(() => {});
   }
 
   // 운동 현황 3상태: 참여 중(매칭 대상) / 휴식 중(잠깐 제외, 다시 참여 중으로 바꾸면 자동 복귀) / 운동 종료(오늘 매칭에서 제외)
   function setWorkoutStatus(p, to) {
     const cur = leftEarly[p.id] ? "done" : restWish[p.id] ? "rest" : "play";
     if (cur === to) return;
-    if (leftEarly[p.id]) { const n = { ...leftEarly }; delete n[p.id]; setLeftEarly(n); REFS.leftearly.set({ data: n }).catch(() => {}); }
+    if (leftEarly[p.id]) { const n = { ...leftEarly }; delete n[p.id]; setLeftEarly(n); REFS.leftearly.set({ data: n, date: todayStr() }).catch(() => {}); }
     if (restWish[p.id]) { const n = { ...restWish }; delete n[p.id]; setRestWish(n); RESTWISH_REF.set({ data: n }).catch(() => {}); }
     if (to === "rest") {
       const n = { ...restWish, [p.id]: true }; setRestWish(n); RESTWISH_REF.set({ data: n }).catch(() => {});
       pullFromLiveMatchIfPlaying(p.id, p.name);
     } else if (to === "done") {
-      const n = { ...leftEarly, [p.id]: true }; setLeftEarly(n); REFS.leftearly.set({ data: n }).catch(() => {});
+      const n = { ...leftEarly, [p.id]: true }; setLeftEarly(n); REFS.leftearly.set({ data: n, date: todayStr() }).catch(() => {});
       setShowVoteQr({ reason: "left", name: p.name });
       pullFromLiveMatchIfPlaying(p.id, p.name);
     }
@@ -5458,6 +5466,22 @@ function App() {
   }
 
   // 참석/대진표 탭에서도 바로 점수·승리팀을 넣고 다음 경기를 시작할 수 있게 하는 작은 조작부 (매칭 탭 코트 카드와 같은 함수를 써요)
+  // 아직 시작 안 한 다음/다다음 경기에 점수를 미리 적어둬요 (경기가 시작되면 그 점수가 그대로 이어져요)
+  async function setFutureScore(cn, key, side, n) {
+    const val = String(Math.max(0, Math.min(30, n)));
+    const field = side === "A" ? "scoreA" : "scoreB";
+    setCourtMatches((prev) => (prev[cn] && prev[cn][key] ? { ...prev, [cn]: { ...prev[cn], [key]: { ...prev[cn][key], [field]: val } } } : prev));
+    try {
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(REFS.courtmatches);
+        const cur = (snap.data() || {}).data || {};
+        const c = cur[cn];
+        if (!c || !c[key]) return;
+        tx.set(REFS.courtmatches, { data: { ...cur, [cn]: { ...c, [key]: { ...c[key], [field]: val } } } });
+      });
+    } catch (e) {}
+  }
+
   // 📺 한눈에 화면용: 큰 +/- 버튼으로 점수를 바로 올려요 (누구나 가능, 25점이면 자동 종료)
   function boardScoreControls(cn) {
     const cm = courtMatches[cn];
@@ -5592,7 +5616,7 @@ function App() {
         }
         const nx0 = cur.next || fillNext;
         const nx = (nx0 && courtNum <= numCourts)
-          ? { id: uid(), court: courtNum, teamA: nx0.teamA, teamB: nx0.teamB, scoreA: "", scoreB: "", done: false, date: todayStr(), startedAt: Date.now(), captainId: nx0.captainId || pickCaptain(nx0.teamA, nx0.teamB), ...(n2ok ? { next: cur.next2 } : {}) }
+          ? { id: uid(), court: courtNum, teamA: nx0.teamA, teamB: nx0.teamB, scoreA: nx0.scoreA != null ? nx0.scoreA : "", scoreB: nx0.scoreB != null ? nx0.scoreB : "", done: false, date: todayStr(), startedAt: Date.now(), captainId: nx0.captainId || pickCaptain(nx0.teamA, nx0.teamB), ...(n2ok ? { next: cur.next2 } : {}) }
           : fin;
         claimedNext = nx;
         tx.set(REFS.courtmatches, { data: { ...current, [courtNum]: nx } });
@@ -6527,7 +6551,7 @@ function App() {
                   ))}
                 </div>
                 {picked && (
-                  <div className="bc-card p-3 sticky top-2 z-10" style={{ border: "2px solid var(--bc-blue)" }}>
+                  <div className="bc-card p-3" style={{ border: "2px solid var(--bc-blue)", position: "fixed", left: 12, right: 12, bottom: 112, zIndex: 60, boxShadow: "0 8px 30px rgba(20,40,90,.28)" }}>
                     <p className="text-sm font-bold text-stone-800 mb-2">{picked.name}님 상태 바꾸기</p>
                     <div className="grid grid-cols-3 gap-2">
                       {cfg.map(([k, label, , color, soft]) => {
@@ -7247,7 +7271,7 @@ function App() {
               if (n2 && mine([...n2.teamA, ...n2.teamB])) myLines.push(`${cn}코트 · 다다음 경기`);
             });
             planList.forEach((q, i) => { if (mine([...q.teamA, ...q.teamB])) myLines.push(i < numCourts ? "다음 경기 (대진표)" : "다다음 경기 (대진표)"); });
-            const Row = ({ label, color, t, note }) => (
+            const Row = ({ label, color, t, note, ctl }) => (
               <div className="rounded-xl px-3 py-2" style={{ backgroundColor: color }}>
                 <p className="text-[10px] font-bold text-stone-500">{label}{note ? <span className="font-normal text-stone-400"> · {note}</span> : null}</p>
                 <p className="text-[13px] font-semibold text-stone-800 leading-snug">
@@ -7255,6 +7279,22 @@ function App() {
                   <span className="text-stone-400 font-normal"> vs </span>
                   <span style={mine(t.teamB) ? { color: "var(--bc-blue)" } : {}}>{nmj(t.teamB)}</span>
                 </p>
+                {ctl && (
+                  <div className="flex gap-2 mt-1.5">
+                    {["A", "B"].map((side) => {
+                      const v = side === "A" ? t.scoreA : t.scoreB;
+                      const n = v === "" || v == null ? 0 : Number(v);
+                      return (
+                        <div key={side} className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-white/70 py-1">
+                          <span className="text-[10px] font-bold text-stone-400">{side}</span>
+                          <button onClick={() => setFutureScore(ctl.cn, ctl.key, side, n - 1)} className="w-7 h-7 rounded-full bg-white border border-stone-200 text-sm font-black text-stone-500">−</button>
+                          <span className="text-lg font-black text-stone-800 w-6 text-center tabular-nums">{n}</span>
+                          <button onClick={() => setFutureScore(ctl.cn, ctl.key, side, n + 1)} className="w-7 h-7 rounded-full text-sm font-black text-white" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
             return (<ErrorBoundary>
@@ -7278,8 +7318,8 @@ function App() {
                     </div>
                     {live && <div className="mt-2"><Row label="🏸 지금" color="#F4F8FF" t={live} /></div>}
                     {boardScoreControls(cn)}
-                    {nx && <div className="mt-2"><Row label="⏭️ 다음" color="#FFF9E5" t={nx} note={live.next ? "확정" : "예상"} /></div>}
-                    {n2 && <div className="mt-1.5"><Row label="🔮 다다음" color="#F6F6F9" t={n2} note={live.next2 ? "확정" : "예상"} /></div>}
+                    {nx && <div className="mt-2"><Row label="⏭️ 다음" color="#FFF9E5" t={nx} note={live.next ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={live.next ? { cn, key: "next" } : null} /></div>}
+                    {n2 && <div className="mt-1.5"><Row label="🔮 다다음" color="#F6F6F9" t={n2} note={live.next2 ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={live.next2 ? { cn, key: "next2" } : null} /></div>}
                   </div>
                 );
               })}
