@@ -1132,6 +1132,18 @@ function SocialPanel({ roster, items, adminOn, back }) {
     </section>
   );
 }
+// 숫자를 누르면 휴대폰 기본 "스크롤 선택창"이 떠서 0~30 중에 바로 고를 수 있어요 (＋/−는 한 점씩 올릴 때)
+function ScorePick({ value, onPick, big }) {
+  return (
+    <span className="relative inline-flex items-center justify-center" style={{ width: big ? 56 : 40, height: big ? 40 : 30 }}>
+      <span className={(big ? "text-3xl" : "text-lg") + " font-black text-stone-800 tabular-nums pointer-events-none"}>{value}</span>
+      <select value={value} onChange={(e) => onPick(Number(e.target.value))} aria-label="점수 선택" className="absolute inset-0 w-full h-full opacity-0" style={{ fontSize: 16 }}>
+        {Array.from({ length: 31 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+      </select>
+    </span>
+  );
+}
+
 function EventPanel({ players, roster, skillOf, adminOn, today, back }) {
   const [ev, setEv] = useState(undefined);
   const [busy, setBusy] = useState(false);
@@ -4059,7 +4071,7 @@ function App() {
     });
     const cns2 = Object.keys(predictedNext2 || {}).filter((cn) => {
       const c = courtMatches[cn];
-      return c && !c.done && c.next && !c.next2 && !c.friendly && c.date === todayStr() && !lockedCourts.includes(Number(cn)) && !badTeams(predictedNext2[cn]);
+      return c && !c.done && c.next && !c.next2 && !c.friendly && c.date === todayStr() && !lockedCourts.includes(Number(cn)) && !badTeams(predictedNext2[cn]) && [...predictedNext2[cn].teamA, ...predictedNext2[cn].teamB].map((p) => p.id).sort().join(",") !== [...c.next.teamA, ...c.next.teamB].map((p) => p.id).sort().join(","); // 다음과 똑같은 4명은 다다음으로 안 잡아요
     });
     const orphan = Object.entries(courtMatches).some(([cn, c]) => c && c.next2 && !c.next);
     if (!cns.length && !cns2.length && !orphan) return;
@@ -5466,6 +5478,43 @@ function App() {
   }
 
   // 참석/대진표 탭에서도 바로 점수·승리팀을 넣고 다음 경기를 시작할 수 있게 하는 작은 조작부 (매칭 탭 코트 카드와 같은 함수를 써요)
+  // ✍️ 점수 입력 중인 값 (서버에서 옛날 값이 잠깐 돌아와도 방금 누른 값이 흔들리지 않게 화면에서 먼저 지켜줘요)
+  const [scoreDraft, setScoreDraft] = useState({});
+  const scoreTimers = useRef({});
+  const draftKey = (cn, key, side) => `${cn}|${key}|${side}`;
+  function shownScore(cn, key, side, serverVal) {
+    const d = scoreDraft[draftKey(cn, key, side)];
+    if (d) return d.v;
+    return serverVal === "" || serverVal == null ? 0 : Number(serverVal);
+  }
+  function setBoardScore(cn, key, side, n) {
+    const v = Math.max(0, Math.min(30, n));
+    const k = draftKey(cn, key, side);
+    setScoreDraft((p) => ({ ...p, [k]: { v, t: Date.now() } }));
+    if (scoreTimers.current[k]) clearTimeout(scoreTimers.current[k]);
+    // 연달아 눌러도 마지막 값만 서버에 저장해요 (0.35초 쉬면 저장)
+    scoreTimers.current[k] = setTimeout(() => {
+      if (key === "live") updateScore(cn, side === "A" ? "scoreA" : "scoreB", String(v));
+      else setFutureScore(cn, key, side, v);
+    }, 350);
+    // 8초 뒤엔 서버 값을 따라가도록 내려놔요
+    setTimeout(() => setScoreDraft((p) => { const d = p[k]; if (!d || d.v !== v) return p; const { [k]: _x, ...rest } = p; return rest; }), 8000);
+  }
+  useEffect(() => {
+    // 서버 값이 내가 누른 값과 같아지면 임시 값은 치워요
+    setScoreDraft((p) => {
+      let changed = false; const out = { ...p };
+      Object.entries(p).forEach(([k, d]) => {
+        const [cn, key, side] = k.split("|");
+        const c = courtMatches[cn]; if (!c) { delete out[k]; changed = true; return; }
+        const src = key === "live" ? c : c[key];
+        const sv = src ? (side === "A" ? src.scoreA : src.scoreB) : null;
+        if (src && String(sv) === String(d.v) && Date.now() - d.t > 500) { delete out[k]; changed = true; }
+      });
+      return changed ? out : p;
+    });
+  }, [courtMatches]);
+
   // 아직 시작 안 한 다음/다다음 경기에 점수를 미리 적어둬요 (경기가 시작되면 그 점수가 그대로 이어져요)
   async function setFutureScore(cn, key, side, n) {
     const val = String(Math.max(0, Math.min(30, n)));
@@ -5487,19 +5536,20 @@ function App() {
     const cm = courtMatches[cn];
     const live = cm && !cm.done && cm.date === todayStr() && !cm.friendly ? cm : null;
     if (!live || meetingEndedToday || lockedCourts.includes(cn)) return miniCourtControls(cn);
-    const val = (v) => (v === "" || v == null ? 0 : Number(v));
-    const set = (side, n) => updateScore(cn, side, String(Math.max(0, Math.min(30, n))));
     const hasScore = live.scoreA !== "" && live.scoreB !== "" && live.scoreA != null && live.scoreB != null && live.scoreA !== live.scoreB;
-    const Step = ({ side, team }) => (
-      <div className="flex-1 rounded-xl py-2 px-1 text-center" style={{ backgroundColor: side === "A" ? "#EEF4FF" : "#FFF1EE" }}>
-        <p className="text-[10px] font-bold" style={{ color: side === "A" ? "var(--bc-blue)" : "#D9543F" }}>{side}팀</p>
-        <div className="flex items-center justify-center gap-2 mt-0.5">
-          <button onClick={() => set(side === "A" ? "scoreA" : "scoreB", val(side === "A" ? live.scoreA : live.scoreB) - 1)} className="w-9 h-9 rounded-full bg-white border border-stone-200 text-lg font-black text-stone-500 tap-scale">−</button>
-          <span className="text-3xl font-black text-stone-800 w-10 tabular-nums">{val(side === "A" ? live.scoreA : live.scoreB)}</span>
-          <button onClick={() => set(side === "A" ? "scoreA" : "scoreB", val(side === "A" ? live.scoreA : live.scoreB) + 1)} className="w-9 h-9 rounded-full text-lg font-black text-white tap-scale" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
+    const Step = ({ side }) => {
+      const cur = shownScore(cn, "live", side, side === "A" ? live.scoreA : live.scoreB);
+      return (
+        <div className="flex-1 rounded-xl py-2 px-1 text-center" style={{ backgroundColor: side === "A" ? "#EEF4FF" : "#FFF1EE" }}>
+          <p className="text-[10px] font-bold" style={{ color: side === "A" ? "var(--bc-blue)" : "#D9543F" }}>{side}팀</p>
+          <div className="flex items-center justify-center gap-1.5 mt-0.5">
+            <button onClick={() => setBoardScore(cn, "live", side, cur - 1)} className="w-9 h-9 rounded-full bg-white border border-stone-200 text-lg font-black text-stone-500 tap-scale">−</button>
+            <ScorePick value={cur} onPick={(n) => setBoardScore(cn, "live", side, n)} big />
+            <button onClick={() => setBoardScore(cn, "live", side, cur + 1)} className="w-9 h-9 rounded-full text-lg font-black text-white tap-scale" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
+          </div>
         </div>
-      </div>
-    );
+      );
+    };
     return (
       <div className="mt-2 space-y-2">
         <div className="flex gap-2"><Step side="A" /><Step side="B" /></div>
@@ -7282,14 +7332,13 @@ function App() {
                 {ctl && (
                   <div className="flex gap-2 mt-1.5">
                     {["A", "B"].map((side) => {
-                      const v = side === "A" ? t.scoreA : t.scoreB;
-                      const n = v === "" || v == null ? 0 : Number(v);
+                      const n = shownScore(ctl.cn, ctl.key, side, side === "A" ? t.scoreA : t.scoreB);
                       return (
-                        <div key={side} className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-white/70 py-1">
+                        <div key={side} className="flex-1 flex items-center justify-center gap-1 rounded-lg bg-white/70 py-1">
                           <span className="text-[10px] font-bold text-stone-400">{side}</span>
-                          <button onClick={() => setFutureScore(ctl.cn, ctl.key, side, n - 1)} className="w-7 h-7 rounded-full bg-white border border-stone-200 text-sm font-black text-stone-500">−</button>
-                          <span className="text-lg font-black text-stone-800 w-6 text-center tabular-nums">{n}</span>
-                          <button onClick={() => setFutureScore(ctl.cn, ctl.key, side, n + 1)} className="w-7 h-7 rounded-full text-sm font-black text-white" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
+                          <button onClick={() => setBoardScore(ctl.cn, ctl.key, side, n - 1)} className="w-7 h-7 rounded-full bg-white border border-stone-200 text-sm font-black text-stone-500">−</button>
+                          <ScorePick value={n} onPick={(x) => setBoardScore(ctl.cn, ctl.key, side, x)} />
+                          <button onClick={() => setBoardScore(ctl.cn, ctl.key, side, n + 1)} className="w-7 h-7 rounded-full text-sm font-black text-white" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
                         </div>
                       );
                     })}
@@ -7309,7 +7358,9 @@ function App() {
                 const c = courtMatches[cn];
                 const live = c && !c.done && c.date === todayStr() && !c.friendly ? c : null;
                 const nx = live ? (live.next || (planActive ? null : predictedNext[cn])) : null;
-                const n2 = live ? (live.next2 || (planActive ? null : predictedNext2[cn])) : null;
+                const n2raw = live ? (live.next2 || (planActive ? null : predictedNext2[cn])) : null;
+                const sameFour = (x, y) => { if (!x || !y) return false; const a = [...x.teamA, ...x.teamB].map((p) => p.id).sort().join(","); const b = [...y.teamA, ...y.teamB].map((p) => p.id).sort().join(","); return a === b; };
+                const n2 = n2raw && !sameFour(n2raw, nx) ? n2raw : null; // 다음과 똑같은 4명이면 다다음은 보여주지 않아요
                 return (
                   <div key={cn} className="bc-card p-4">
                     <div className="flex items-center justify-between">
