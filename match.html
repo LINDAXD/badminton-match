@@ -7409,6 +7409,7 @@ function App() {
                     {boardScoreControls(cn)}
                     {nx && <div className="mt-2"><BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} label="⏭️ 다음" color="#FFF9E5" t={nx} note={live.next ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={live.next ? { cn, key: "next" } : null} /></div>}
                     {n2 && <div className="mt-1.5"><BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} label="🔮 다다음" color="#F6F6F9" t={n2} note={live.next2 ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={live.next2 ? { cn, key: "next2" } : null} /></div>}
+                    {adminOn && live && (nx || n2) && <button onClick={() => setMatchView("next")} className="mt-2 w-full rounded-xl py-1.5 text-[11px] font-semibold border" style={{ borderColor: "var(--bc-line)", color: "var(--bc-navy)" }}>✎ 다음·다다음 사람 바꾸기</button>}
                   </div>
                 );
               })}
