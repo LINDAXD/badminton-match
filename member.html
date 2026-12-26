@@ -108,6 +108,62 @@ function ScoreBox({ court, path, a, b, title }) {
   );
 }
 
+// 🧺 콕 걷기: 운영진이 담당자로 지정한 사람만 보여요. 담당자가 자기 담당 사람의 콕 제출을 체크해요.
+function memberToday() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function CollectorCard() {
+  const [day, setDay] = useState(null);
+  const [me, setMe] = useState(() => { try { return localStorage.getItem("wcb_collector") || ""; } catch (e) { return ""; } });
+  useEffect(() => {
+    let un = null;
+    try {
+      un = window.REFS.shuttlecock.onSnapshot((snap) => { const all = ((snap.data() || {}).data) || {}; setDay(all[memberToday()] || null); }, () => {});
+    } catch (e) {}
+    return () => { try { un && un(); } catch (e) {} };
+  }, []);
+  const collectors = (day && day.collectors) || {};
+  const cids = Object.keys(collectors);
+  if (!cids.length) return null;
+  const pick = (id) => { try { id ? localStorage.setItem("wcb_collector", id) : localStorage.removeItem("wcb_collector"); } catch (e) {} setMe(id); };
+  const isMe = me && collectors[me];
+  const assign = day.assign || {}, names = day.names || {}, sub = day.submitted || {};
+  const mine = Object.keys(assign).filter((id) => assign[id] === me && !(day.exempt || {})[id]).sort((a, b) => (names[a] || "").localeCompare(names[b] || "", "ko"));
+  const toggle = (id) => {
+    window.db.runTransaction(async (tx) => {
+      const snap = await tx.get(window.REFS.shuttlecock);
+      const all = ((snap.data() || {}).data) || {};
+      const t = all[memberToday()] || {};
+      if (!(t.collectors || {})[me]) return;
+      const on = !(t.submitted || {})[id];
+      const by = { ...(t.submittedBy || {}) };
+      if (on) by[id] = me; else delete by[id];
+      tx.set(window.REFS.shuttlecock, { data: { ...all, [memberToday()]: { ...t, submitted: { ...(t.submitted || {}), [id]: on }, submittedBy: by } } });
+    }).catch(() => {});
+  };
+  return (
+    <div className="bc-card p-4">
+      <p className="text-xs font-bold text-stone-500 mb-2">🧺 콕 걷기 (담당자 전용)</p>
+      {!isMe ? (
+        <div>
+          <p className="text-[12px] text-stone-500 mb-2">오늘 담당자라면 이름을 눌러주세요.</p>
+          <div className="flex flex-wrap gap-1.5">
+            {cids.map((id) => <button key={id} onClick={() => pick(id)} className="text-xs px-3 py-1.5 rounded-full border bg-white" style={{ borderColor: "var(--bc-line)" }}>{collectors[id]}</button>)}
+          </div>
+        </div>
+      ) : (
+        <div>
+          <p className="text-sm font-bold mb-1">{collectors[me]}님 담당 · {mine.filter((id) => sub[id]).length}/{mine.length}명 걷음 <button onClick={() => pick("")} className="text-[11px] font-normal text-stone-400 underline ml-1">내가 아니에요</button></p>
+          {mine.length === 0 ? <p className="text-[12px] text-stone-400">아직 배정된 사람이 없어요. 운영진이 "자동으로 나누기"를 누르면 여기에 나와요.</p> : (
+            <div className="flex flex-wrap gap-1.5">
+              {mine.map((id) => <button key={id} onClick={() => toggle(id)} className="text-sm px-3 py-1.5 rounded-full border" style={sub[id] ? { backgroundColor: "var(--bc-blue)", color: "#fff", borderColor: "transparent" } : { backgroundColor: "#fff", borderColor: "var(--bc-line)", color: "#475569" }}>{sub[id] ? "✅ " : ""}{names[id] || id}</button>)}
+            </div>
+          )}
+          <p className="text-[10px] text-stone-400 mt-2">이름을 누르면 "콕 냄"으로 체크돼요. 다시 누르면 취소돼요.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MatchTab({ data, q }) {
   const [live, setLive] = useState(null);
   useEffect(() => {
@@ -155,6 +211,36 @@ function MatchTab({ data, q }) {
           {(data.waiting || []).some((n) => n.includes(q)) && <p className="text-sm text-stone-700">⏳ 지금 대기 중이에요.</p>}
         </div>
       )}
+
+      <CollectorCard />
+
+      {(() => {
+        const td = data.date;
+        const cnt = {};
+        (data.recent || []).forEach((h) => { if (h.date === td && h.court !== "친선") [...h.teamA, ...h.teamB].forEach((n) => { cnt[n] = (cnt[n] || 0) + 1; }); });
+        const on = new Set();
+        courts.forEach((c) => { if (c.court !== "친선") [...c.teamA, ...c.teamB].forEach((n) => on.add(n)); });
+        const names = new Set([...Object.keys(cnt), ...on, ...(data.waiting || []), ...(data.resting || [])]);
+        if (!names.size) return null;
+        const groups = {};
+        [...names].forEach((n) => { const g = cnt[n] || 0; (groups[g] = groups[g] || []).push(n); });
+        const keys = Object.keys(groups).map(Number).sort((a, b) => a - b);
+        const my = hasQ ? [...names].filter((n) => n.includes(q)) : [];
+        return (
+          <div className="bc-card p-4">
+            <p className="text-xs font-bold text-stone-500 mb-2">🏸 오늘 게임 수 <span className="font-normal text-stone-400">(끝난 경기 기준 · 🟢 지금 경기 중)</span></p>
+            {my.length > 0 && <p className="text-sm font-bold mb-2" style={{ color: "var(--bc-blue)" }}>{my.map((n) => `${n} ${cnt[n] || 0}게임`).join(" · ")}</p>}
+            <div className="space-y-1.5">
+              {keys.map((k) => (
+                <div key={k} className="flex gap-2 items-start">
+                  <span className="shrink-0 w-12 text-center text-xs font-black rounded-lg py-1" style={{ backgroundColor: "#F1F5F9", color: "#475569" }}>{k}게임</span>
+                  <p className="text-[12px] text-stone-600 leading-relaxed pt-1">{groups[k].sort((a, b) => a.localeCompare(b, "ko")).map((n) => (on.has(n) ? "🟢" : "") + n).join(" · ")}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {courts.length === 0 && (
         <div className="bc-card px-4 py-10 text-center">

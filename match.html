@@ -2022,9 +2022,41 @@ function ShuttlecockPanel({ players, myId, adminOn }) {
     }).catch(() => {});
   }
 
+  const collectorsMap = dayData.collectors || {};
+  const isCollector = !!myId && !!collectorsMap[myId];
   function toggleSubmitted(id) {
-    if (!(adminOn || id === myId)) return;
-    patchToday((today) => ({ ...today, submitted: { ...today.submitted, [id]: !today.submitted[id] } }));
+    if (!(adminOn || id === myId || isCollector)) return;
+    patchToday((today) => {
+      const on = !(today.submitted || {})[id];
+      const by = { ...(today.submittedBy || {}) };
+      if (on) by[id] = myId || "admin"; else delete by[id];
+      return { ...today, submitted: { ...today.submitted, [id]: on }, submittedBy: by };
+    });
+  }
+  // 👥 담당자 지정 / 자동 나누기 (운영진)
+  function toggleCollector(id, name) {
+    if (!adminOn) return;
+    patchToday((today) => {
+      const c = { ...(today.collectors || {}) };
+      let assign = { ...(today.assign || {}) };
+      if (c[id]) { delete c[id]; Object.keys(assign).forEach((k) => { if (assign[k] === id) delete assign[k]; }); } else c[id] = name;
+      return { ...today, collectors: c, assign };
+    });
+  }
+  function autoAssign() {
+    if (!adminOn) return;
+    patchToday((today) => {
+      const cids = Object.keys(today.collectors || {});
+      if (!cids.length) return today;
+      const ex = today.exempt || {};
+      const list = players.filter((p) => !ex[p.id]).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+      const assign = {}; const names = {};
+      const size = Math.ceil(list.length / cids.length);
+      list.forEach((p, i) => { assign[p.id] = cids[Math.min(cids.length - 1, Math.floor(i / size))]; names[p.id] = p.name; });
+      // 담당자 본인은 자기 거 본인이 내니까 본인에게 배정
+      cids.forEach((c) => { if (assign[c]) assign[c] = c; });
+      return { ...today, assign, names };
+    });
   }
 
   // 면제는 "앱 첫 사용"이 아니라 관리자가 직접 판단해서 켜고 꺼요 — 앱은 처음이어도 실제로는 오래된
@@ -2050,19 +2082,51 @@ function ShuttlecockPanel({ players, myId, adminOn }) {
   const eligible = players.filter((p) => !exemptMap[p.id]);
   const exemptList = players.filter((p) => exemptMap[p.id]);
   const submittedCount = eligible.filter((p) => submittedMap[p.id]).length;
+  const assignMap = dayData.assign || {};
+  const collectorIds = Object.keys(collectorsMap);
   const consumed = (dayData.totalReceived != null && dayData.remaining != null) ? dayData.totalReceived - dayData.remaining : null;
 
   return (
     <div className="bc-card p-4">
       <p className="text-sm font-semibold mb-1">🏸 셔틀콕 제출 현황 <span className="text-stone-400 font-normal">({submittedCount}/{eligible.length}명)</span></p>
+      {collectorIds.length > 0 && (
+        <div className="mb-3 rounded-xl p-3 border" style={{ borderColor: "var(--bc-line)", backgroundColor: "#F8FAFF" }}>
+          <p className="text-[11px] font-bold text-stone-600 mb-1.5">🧺 콕 걷는 담당자별 현황</p>
+          {collectorIds.map((cid) => {
+            const mine = eligible.filter((p) => assignMap[p.id] === cid);
+            const done = mine.filter((p) => submittedMap[p.id]);
+            const left = mine.filter((p) => !submittedMap[p.id]);
+            return (
+              <div key={cid} className="text-[12px] text-stone-700 mb-1.5">
+                <b>{collectorsMap[cid]}</b> · {mine.length ? `${done.length}/${mine.length}명 걷음` : "배정 없음"}
+                {left.length > 0 && <span className="text-stone-400"> · 아직: {left.map((p) => p.name).join(", ")}</span>}
+                {mine.length > 0 && left.length === 0 && <span> ✅</span>}
+              </div>
+            );
+          })}
+          {(() => { const un = eligible.filter((p) => !assignMap[p.id] && !submittedMap[p.id]); return un.length > 0 ? <p className="text-[11px] text-stone-400">담당 없음 · 미제출: {un.map((p) => p.name).join(", ")}</p> : null; })()}
+        </div>
+      )}
+      {adminOn && (
+        <div className="mb-3 rounded-xl p-3 border" style={{ borderColor: "var(--bc-line)" }}>
+          <p className="text-[11px] font-bold text-stone-600 mb-1.5">👥 담당자 지정 (눌러서 켜기/끄기)</p>
+          <div className="flex flex-wrap gap-1.5">
+            {players.map((p) => (
+              <button key={p.id} onClick={() => toggleCollector(p.id, p.name)} className="text-xs px-2.5 py-1 rounded-full border" style={collectorsMap[p.id] ? { backgroundColor: "var(--bc-navy)", color: "#fff", borderColor: "var(--bc-navy)" } : { borderColor: "var(--bc-line)", color: "#64748B", backgroundColor: "#fff" }}>{collectorsMap[p.id] ? "🧺 " : ""}{p.name}</button>
+            ))}
+          </div>
+          <button onClick={autoAssign} disabled={!collectorIds.length} className="mt-2 w-full rounded-lg py-2 text-xs font-semibold border disabled:opacity-40" style={{ borderColor: "var(--bc-line)", color: "var(--bc-navy)" }}>🔀 참석자를 담당자들에게 자동으로 나누기</button>
+          <p className="text-[10px] text-stone-400 mt-1">담당자는 회원 페이지(member.html)의 "🧺 콕 걷기" 카드나 여기서 자기 담당 사람을 체크해요. 지금 참석자가 늘면 "자동으로 나누기"를 다시 눌러주세요.</p>
+        </div>
+      )}
       <p className="text-[11px] text-stone-400 mb-3">
-        본인 이름을 눌러서 제출 체크하세요.
+        본인 이름을 눌러서 제출 체크하세요.{isCollector && " 담당자는 다른 사람 것도 체크할 수 있어요."}
         {adminOn && " 관리자는 \"면제\"로 특정 인원을 오늘만 뺄 수 있어요."}
       </p>
 
       <div className="flex flex-wrap gap-1.5 mb-3">
         {eligible.map((p) => {
-          const canEdit = adminOn || p.id === myId;
+          const canEdit = adminOn || p.id === myId || isCollector;
           const done = !!submittedMap[p.id];
           return (
             <button
@@ -3396,7 +3460,7 @@ function App() {
       const nowVsNow = nowCourts.size > 1;
       const nowVsNext = [...nextCourts].some((c) => [...nowCourts].some((n) => n !== c));
       const nextVsNext = nextCourts.size > 1;
-      if (nowVsNow || nowVsNext || nextVsNext) out.push({ id, name: locs[0].name, locs, nowVsNow });
+      if (nowVsNow || nowVsNext || nextVsNext) out.push({ id, name: locs[0].name, locs, nowVsNow, nextVsNext });
     });
     return out;
   }
@@ -3417,7 +3481,7 @@ function App() {
         Object.entries(current).forEach(([cn, m]) => {
           if (!m || m.done || m.date !== todayStr() || m.friendly || !m.next) return;
           const ids = [...m.next.teamA, ...m.next.teamB].map((p) => p.id);
-          const clash = ids.some((id) => [...(nowAt[id] || [])].some((c) => c !== String(cn)) || (nextSeen[id] && nextSeen[id] !== String(cn)));
+          const clash = ids.some((id) => nextSeen[id] && nextSeen[id] !== String(cn));
           if (clash) { const { next: _d, ...rest } = m; out[cn] = rest; removed++; }
           else ids.forEach((id) => { nextSeen[id] = String(cn); });
         });
@@ -3431,7 +3495,7 @@ function App() {
   const dupFixInFlight = useRef(false);
   useEffect(() => {
     if (!adminOn || dupFixInFlight.current) return;
-    if (!findDoubleBooked().length) return;
+    if (!findDoubleBooked().some((d) => d.nextVsNext)) return; // 지금 뛰는 사람을 다음 경기에 넣는 건 운영진이 고른 거라 그대로 둬요
     dupFixInFlight.current = true;
     fixDoubleBooked().finally(() => setTimeout(() => { dupFixInFlight.current = false; }, 2500));
   }, [courtMatches, adminOn]);
@@ -4821,7 +4885,6 @@ function App() {
         Object.entries(out).forEach(([cn, c]) => { if (c && !c.done && c.date === todayStr() && !c.friendly) [...c.teamA, ...c.teamB].forEach((p) => { nowAt[p.id] = String(cn); }); });
         const okAt = (id, cn) => !nowAt[id] || nowAt[id] === String(cn);
         // 다음 경기 칸에 넣을 때만 "지금 다른 코트에서 뛰는 사람" 제한 (다다음은 그때쯤이면 끝나 있어요)
-        if ((kind === "next" && !okAt(cand.id, edit.court)) || (where && where.kk === "next" && !okAt(old.id, where.cn))) { throw new Error("그 사람은 지금 다른 코트에서 뛰고 있어서 이 코트 다음 경기에 못 넣어요."); }
         const put = (cn, kk, k, i, person) => {
           const c = out[cn];
           const arr = c[kk][k].map((p, j) => (j === i ? slim(person) : p));
@@ -7449,6 +7512,7 @@ function App() {
                   </div>
                 );
               })()}
+              <ShuttlecockPanel players={players} myId={myId} adminOn={adminOn} />
             </ErrorBoundary>);
           })()}
           {matchView === "auto" && (<>
@@ -7910,12 +7974,6 @@ function App() {
             };
             const blockReason = (edit, p) => {
               if (leftEarly[p.id]) return "운동 종료";
-              if (edit.key !== "next2") {
-                if (nowCourtOf[p.id] && nowCourtOf[p.id] !== edit.court) return `${nowCourtOf[p.id]}코트 경기중`;
-                const old = editOld(edit);
-                const nc = nextCourtOf[p.id];
-                if (nc && old && nowCourtOf[old.id] && nowCourtOf[old.id] !== nc) return "자리 교환 불가";
-              }
               return "";
             };
             const candidatesFor = (edit) => {
