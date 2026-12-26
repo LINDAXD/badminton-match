@@ -55,8 +55,76 @@ function TeamLine({ names, q, tone }) {
   );
 }
 
+// 점수 입력: 누구나 (＋/− 또는 숫자 선택). 바로 화면에 반영하고 0.35초 뒤 저장해요.
+async function saveCourtScore(court, path, side, value) {
+  const ref = window.REFS && window.REFS.courtmatches;
+  if (!ref) return;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const all = (snap.data() || {}).data || {};
+    const cur = all[String(court)];
+    if (!cur || cur.done) return;
+    const key = side === "A" ? "scoreA" : "scoreB";
+    let nxt;
+    if (path === "live") nxt = { ...cur, [key]: value };
+    else if (cur[path]) nxt = { ...cur, [path]: { ...cur[path], [key]: value } };
+    else return;
+    tx.set(ref, { data: { ...all, [String(court)]: nxt } });
+  });
+}
+function ScoreSide({ label, shown, onSet }) {
+  const n = shown === "" || shown == null ? 0 : Number(shown) || 0;
+  const bt = "w-9 h-9 rounded-full text-lg font-bold border bg-white active:bg-stone-100";
+  return (
+    <div className="flex items-center justify-center gap-2">
+      <button type="button" className={bt} onClick={() => onSet(String(Math.max(0, n - 1)))}>−</button>
+      <select value={n} onChange={(e) => onSet(e.target.value)} className="scorefont text-xl font-bold text-center border rounded-lg py-1 bg-white" style={{ width: 64 }} aria-label={label}>
+        {Array.from({ length: 31 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+      </select>
+      <button type="button" className={bt} onClick={() => onSet(String(Math.min(30, n + 1)))}>＋</button>
+    </div>
+  );
+}
+function ScoreBox({ court, path, a, b, title }) {
+  const [draft, setDraft] = useState({});
+  const timers = React.useRef({});
+  const shownOf = (side, remote) => (draft[side] !== undefined ? draft[side] : remote);
+  const set = (side, v) => {
+    setDraft((d) => ({ ...d, [side]: v }));
+    clearTimeout(timers.current[side]);
+    timers.current[side] = setTimeout(async () => {
+      try { await saveCourtScore(court, path, side, v); } catch (e) {}
+      setTimeout(() => setDraft((d) => { const x = { ...d }; delete x[side]; return x; }), 2500);
+    }, 350);
+  };
+  return (
+    <div className="mt-2 rounded-xl border p-2" style={{ borderColor: "var(--bc-line)" }}>
+      {title && <p className="text-[11px] font-bold text-stone-500 text-center mb-1">{title}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <div><p className="text-[10px] text-center bc-team-label-a font-bold">A팀</p><ScoreSide label="A팀 점수" shown={shownOf("A", a)} onSet={(v) => set("A", v)} /></div>
+        <div><p className="text-[10px] text-center bc-team-label-b font-bold">B팀</p><ScoreSide label="B팀 점수" shown={shownOf("B", b)} onSet={(v) => set("B", v)} /></div>
+      </div>
+    </div>
+  );
+}
+
 function MatchTab({ data, q }) {
-  const courts = data.courts || [];
+  const [live, setLive] = useState(null);
+  useEffect(() => {
+    let un = null;
+    try {
+      if (window.REFS && window.REFS.courtmatches) un = window.REFS.courtmatches.onSnapshot((s) => setLive((s.data() || {}).data || {}), () => {});
+    } catch (e) {}
+    return () => { try { un && un(); } catch (e) {} };
+  }, []);
+  const nm = (arr) => (arr || []).map((p) => (typeof p === "string" ? p : p.name));
+  const courts = (data.courts || []).map((c) => {
+    const m = live && typeof c.court === "number" ? live[String(c.court)] : null;
+    if (!m || m.done) return c;
+    const pk = (x) => (x ? { teamA: nm(x.teamA), teamB: nm(x.teamB), scoreA: x.scoreA == null ? "" : String(x.scoreA), scoreB: x.scoreB == null ? "" : String(x.scoreB) } : null);
+    return { ...c, scoreA: m.scoreA == null ? "" : String(m.scoreA), scoreB: m.scoreB == null ? "" : String(m.scoreB), next: pk(m.next), next2: m.next ? pk(m.next2) : null, nextPred: m.next ? null : c.nextPred };
+  });
+
   const hasQ = !!q;
   const inTeams = (c) => [...c.teamA, ...c.teamB].some((n) => n.includes(q));
   const nx = (c) => c.next || c.nextPred;
@@ -105,20 +173,11 @@ function MatchTab({ data, q }) {
               <TeamLine names={c.teamA} q={q} tone="A" />
               <TeamLine names={c.teamB} q={q} tone="B" />
             </div>
-            {c.scoreA !== "" && c.scoreB !== "" && c.scoreA != null && c.scoreB != null && (
+            {c.court !== "친선" && typeof c.court === "number" ? (
+              <ScoreBox court={c.court} path="live" a={c.scoreA} b={c.scoreB} title="지금 경기 점수 (누구나 입력)" />
+            ) : (c.scoreA !== "" && c.scoreB !== "" && c.scoreA != null && c.scoreB != null && (
               <p className="text-center text-lg font-bold mt-2 scorefont">{c.scoreA} : {c.scoreB}</p>
-            )}
-            {c.next && c.next.scoreA !== "" && c.next.scoreA != null && <p className="text-[11px] text-stone-500 mt-1 text-center">다음 경기 미리 입력된 점수 {c.next.scoreA} : {c.next.scoreB}</p>}
-            {c.next2 && (
-              <div className="mt-2 rounded-xl px-3 py-2 border text-xs text-stone-700" style={{ borderColor: "var(--bc-line)", backgroundColor: "#FEF9C3" }}>
-                <span className="font-bold" style={{ color: "var(--bc-navy)" }}>⏭️⏭️ 다다음 경기 </span>
-                {c.next2.teamA.join(" + ")} <span className="text-stone-400">vs</span> {c.next2.teamB.join(" + ")}
-                {c.next2.scoreA !== "" && c.next2.scoreA != null && <span className="text-stone-500"> ({c.next2.scoreA}:{c.next2.scoreB})</span>}
-              </div>
-            )}
-            {c.court !== "친선" && (
-              <a href="match.html" className="block mt-3 text-center rounded-xl py-2.5 text-xs font-bold text-white" style={{ backgroundColor: "var(--bc-navy)" }}>📺 점수 입력하러 가기 (한눈에 보기)</a>
-            )}
+            ))}
             {!nx(c) && (data.plan || []).length > 0 && c.court !== "친선" && (
               <div className="mt-3 rounded-xl px-3 py-2 border text-xs text-stone-700" style={{ borderColor: "var(--bc-line)", backgroundColor: "#F1F5F9" }}>⏭️ 다음 경기는 아래 <b>앞으로의 대진표</b> 순서대로 진행돼요</div>
             )}
@@ -128,6 +187,14 @@ function MatchTab({ data, q }) {
                 {nx(c).teamA.join(" + ")} <span className="text-stone-400">vs</span> {nx(c).teamB.join(" + ")}
               </div>
             )}
+            {c.next && typeof c.court === "number" && <ScoreBox court={c.court} path="next" a={c.next.scoreA} b={c.next.scoreB} title="다음 경기 점수 (미리 입력)" />}
+            {c.next2 && (
+              <div className="mt-2 rounded-xl px-3 py-2 border text-xs text-stone-700" style={{ borderColor: "var(--bc-line)", backgroundColor: "#FEF9C3" }}>
+                <span className="font-bold" style={{ color: "var(--bc-navy)" }}>⏭️⏭️ 다다음 경기 </span>
+                {c.next2.teamA.join(" + ")} <span className="text-stone-400">vs</span> {c.next2.teamB.join(" + ")}
+              </div>
+            )}
+            {c.next2 && typeof c.court === "number" && <ScoreBox court={c.court} path="next2" a={c.next2.scoreA} b={c.next2.scoreB} title="다다음 경기 점수 (미리 입력)" />}
           </div>
         </div>
       ))}
