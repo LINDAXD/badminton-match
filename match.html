@@ -7394,6 +7394,30 @@ function App() {
                 <p className="text-sm font-black text-stone-800">⏳ 대기 {waitingPlayers.length}명</p>
                 <p className="text-[12px] text-stone-500 mt-1 leading-relaxed">{waitingPlayers.length ? waitingPlayers.map((p) => p.name).join(" · ") : "대기 중인 사람이 없어요"}</p>
               </div>
+              {(() => {
+                const td = todayStr();
+                const cnt = {};
+                (matchhistory || []).forEach((m) => { if (m.date === td && !m.friendly) [...(m.teamA || []), ...(m.teamB || [])].forEach((q) => { cnt[q.id] = (cnt[q.id] || 0) + 1; }); });
+                const nowIds = new Set();
+                Object.values(courtMatches || {}).forEach((c) => { if (c && !c.done && c.date === td && !c.friendly) [...c.teamA, ...c.teamB].forEach((q) => nowIds.add(q.id)); });
+                const list = players.filter((p) => !leftEarly[p.id]).map((p) => ({ id: p.id, name: p.name, g: cnt[p.id] || 0, on: nowIds.has(p.id) }));
+                const groups = {};
+                list.forEach((x) => { (groups[x.g] = groups[x.g] || []).push(x); });
+                const keys = Object.keys(groups).map(Number).sort((a, b) => a - b);
+                return (
+                  <div className="bc-card p-4">
+                    <p className="text-sm font-black text-stone-800">🏸 오늘 게임 수 <span className="text-[11px] font-normal text-stone-400">(끝난 경기 기준 · 🟢 지금 경기 중)</span></p>
+                    <div className="mt-2 space-y-1.5">
+                      {keys.map((k) => (
+                        <div key={k} className="flex gap-2 items-start">
+                          <span className="shrink-0 w-12 text-center text-xs font-black rounded-lg py-1" style={{ backgroundColor: k === keys[0] && keys.length > 1 ? "#FEE2E2" : "#F1F5F9", color: k === keys[0] && keys.length > 1 ? "#B91C1C" : "#475569" }}>{k}게임</span>
+                          <p className="text-[12px] text-stone-600 leading-relaxed pt-1">{groups[k].sort((a, b) => a.name.localeCompare(b.name, "ko")).map((x) => (x.on ? "🟢" : "") + x.name).join(" · ")}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </ErrorBoundary>);
           })()}
           {matchView === "auto" && (<>
