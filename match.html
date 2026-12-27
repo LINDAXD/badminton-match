@@ -6006,10 +6006,11 @@ function App() {
         Object.entries(current).forEach(([cn2, c2]) => { if (String(cn2) !== String(courtNum) && c2 && !c2.done && c2.date === todayStr()) { if (c2.next) [...c2.next.teamA, ...c2.next.teamB].forEach((p) => p && elsewhere.add(p.id)); } });
         // 다다음 → 다음으로 올릴 때: 겹치거나 빠진 사람이 있어도 통째로 버리지 않고, 그 자리만 대기자로 바꿔서 나머지 3명은 그대로 올려요
         let n2fixed = null;
-        if (cur.next && cur.next2 && !badTeams(cur.next2)) {
+        const n2src = cur.next2 || (cur.next && !planActive ? predictedNext2[courtNum] : null); // 화면에 보이던 다다음(저장 전 예상)도 그대로 올려요
+        if (cur.next && n2src && !badTeams(n2src)) {
           const badP = (p) => !players.some((q) => q.id === p.id) || elsewhere.has(p.id);
-          const all2 = [...cur.next2.teamA, ...cur.next2.teamB];
-          if (!all2.some(badP)) n2fixed = cur.next2;
+          const all2 = [...n2src.teamA, ...n2src.teamB];
+          if (!all2.some(badP)) n2fixed = n2src;
           else {
             const busyNow = new Set();
             Object.entries(current).forEach(([cn4, c4]) => { if (String(cn4) !== String(courtNum) && c4 && !c4.done && c4.date === todayStr()) [...(c4.teamA || []), ...(c4.teamB || [])].forEach((p) => p && busyNow.add(p.id)); });
@@ -6017,8 +6018,8 @@ function App() {
             const pool2 = waitingPlayers.filter((p) => !used.has(p.id) && !busyNow.has(p.id) && !elsewhere.has(p.id) && !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id));
             let k = 0, okAll = true;
             const swap = (p) => { if (!badP(p)) return p; const r = pool2[k++]; if (!r) { okAll = false; return p; } return { id: r.id, name: r.name }; };
-            const nA = cur.next2.teamA.map(swap), nB = cur.next2.teamB.map(swap);
-            if (okAll) n2fixed = { ...cur.next2, teamA: nA, teamB: nB };
+            const nA = n2src.teamA.map(swap), nB = n2src.teamB.map(swap);
+            if (okAll) n2fixed = { ...n2src, teamA: nA, teamB: nB };
           }
         }
         const n2ok = !!n2fixed;
