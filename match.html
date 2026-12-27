@@ -2369,6 +2369,7 @@ function App() {
   const [autoStart, setAutoStart] = useState(false);
   // 점수 입력 후 자동 종료되기까지 기다리는 시간(초) — 관리자가 조절 가능, 기본 6초
   const [autoFinishDelaySec, setAutoFinishDelaySec] = useState(6);
+  const [autoFinishOn, setAutoFinishOn] = useState(false); // 점수가 승부 점수가 돼도 자동으로 끝내고 다음 경기로 넘길지 (기본 꺼짐: 점수만 입력하고 대기)
   // 📦 3게임 묶음 모드: 켜면 게임이 끝나도(점수 입력) 기록·실력점수에는 바로 반영하지 않고 "반영 대기"에 쌓아둬요.
   // 운영진이 "3게임 반영"을 누르면 한꺼번에 기록+실력점수에 반영하고, 새 3게임을 짜요. (다음 게임으로 넘어가는 건 그대로 바로바로)
   const [batch, setBatch] = useState({ on: false, items: [] });
@@ -2598,6 +2599,7 @@ function App() {
       setMeetingEndedDate((data && data.meetingEndedDate) || null);
       setAutoStart(!!(data && data.autoMatch === true)); // 자동 매칭은 관리자가 직접 켠 경우에만 켜져요 (기본 꺼짐)
       setAutoFinishDelaySec(data && data.autoFinishDelaySec !== undefined ? data.autoFinishDelaySec : 6);
+      setAutoFinishOn(!!(data && data.autoFinishOn === true));
       setFriendlyCourts(data && data.friendlyCourts !== undefined ? data.friendlyCourts : 1);
     }, () => {});
 
@@ -2631,7 +2633,7 @@ function App() {
   // ⚠️ 설정 전체를 한 문서에 통째로 저장하기 때문에, 오래된(낡은) 화면 값으로 저장하면 방금 바꾼 코트 수 같은 게 도로 덮어써져요.
   // (자동 매칭처럼 시간이 걸리는 작업이 끝나고 나서 저장할 때 특히 그랬어요.) 그래서 항상 "가장 최신 값"을 담은 ref에서 읽어요.
   const settingsRef = useRef({});
-  settingsRef.current = { mode: matchModeRaw, excluded, benched, lockedCourts, skillRankOffset, numCourts, numCourtsManual, meetingEndedDate, autoStart, autoFinishDelaySec, friendlyCourts };
+  settingsRef.current = { mode: matchModeRaw, excluded, benched, lockedCourts, skillRankOffset, numCourts, numCourtsManual, meetingEndedDate, autoStart, autoFinishDelaySec, autoFinishOn, friendlyCourts };
   function persistMatchSettings(patch) {
     const cur = settingsRef.current;
     const next = {
@@ -2646,6 +2648,7 @@ function App() {
       autoStart: patch.autoStart !== undefined ? patch.autoStart : cur.autoStart,
       autoMatch: patch.autoStart !== undefined ? patch.autoStart : cur.autoStart,
       autoFinishDelaySec: patch.autoFinishDelaySec !== undefined ? patch.autoFinishDelaySec : cur.autoFinishDelaySec,
+      autoFinishOn: patch.autoFinishOn !== undefined ? patch.autoFinishOn : !!cur.autoFinishOn,
       friendlyCourts: patch.friendlyCourts !== undefined ? patch.friendlyCourts : cur.friendlyCourts,
     };
     settingsRef.current = next;
@@ -2659,6 +2662,7 @@ function App() {
     setMeetingEndedDate(next.meetingEndedDate);
     setAutoStart(next.autoStart);
     setAutoFinishDelaySec(next.autoFinishDelaySec);
+    setAutoFinishOn(!!next.autoFinishOn);
     setFriendlyCourts(next.friendlyCourts);
     REFS.matchmode.set(next).catch(() => {});
   }
@@ -6123,7 +6127,7 @@ function App() {
   useEffect(() => {
     Object.entries(courtMatches).forEach(([courtNum, m]) => {
       // 자동 종료는 운영진 화면에서만, 그리고 "끔"이 아닐 때만 돌아요 (점수를 넣어도 매칭·진행은 그대로)
-      if (!adminOn || autoFinishDelaySec === 0 || !m || m.done || m.date !== todayStr()) {
+      if (!adminOn || !autoFinishOn || autoFinishDelaySec === 0 || !m || m.done || m.date !== todayStr()) {
         clearTimeout(autoFinishTimersRef.current[courtNum]);
         return;
       }
@@ -6153,7 +6157,7 @@ function App() {
         if (stillDecided) finishMatch(Number(courtNum));
       }, Math.max(1, autoFinishDelaySec) * 1000);
     });
-  }, [courtMatches, autoFinishDelaySec, adminOn]);
+  }, [courtMatches, autoFinishDelaySec, adminOn, autoFinishOn]);
 
 
   const renderRecordBody = (viewIdArg, asSheet) => {
@@ -6797,7 +6801,8 @@ function App() {
               </div>
               <div className="flex items-center justify-between mt-3 pt-3 border-t border-stone-100">
                 <div>
-                  <p className="text-xs font-semibold text-stone-700">⏳ 점수 자동 종료 대기시간</p>
+                  <p className="text-xs font-semibold text-stone-700">⏳ 점수 자동 종료 {autoFinishOn ? "켜짐" : "꺼짐"}</p>
+                  <button onClick={() => persistMatchSettings({ autoFinishOn: !autoFinishOn })} className="mt-1 mb-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border" style={autoFinishOn ? { borderColor: "#CBD5E1", color: "#475569" } : { backgroundColor: "#2B63D9", color: "#fff", borderColor: "transparent" }}>{autoFinishOn ? "끄기 (점수만 입력하고 대기)" : "켜기 (승부 점수면 자동 종료)"}</button>
                   <p className="text-[11px] text-stone-400">승부가 갈리는 점수를 입력하고 이 시간 동안 취소 안 하면 자동 기록돼요 (−로 끝까지 내리면 '끔': 점수만 입력되고 경기 종료는 직접 눌러요)</p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -7740,7 +7745,7 @@ function App() {
                   <p className="text-[12px] text-stone-700 mt-0.5">{myLines.join(" / ")}</p>
                 </div>
               )}
-              <p className="text-[11px] text-stone-400 px-1">점수는 운영진만 입력할 수 있어요. (자동 종료를 켜 두면 25점에서 끝나고 다음 경기가 시작돼요)</p>
+              <p className="text-[11px] text-stone-400 px-1">점수는 운영진만 입력할 수 있어요. 점수를 넣어도 경기는 그대로 유지돼요 (자동 종료는 설정에서 켤 수 있어요)</p>
               {courts.map((cn) => {
                 const c = courtMatches[cn];
                 const live = c && !c.done && c.date === todayStr() && !c.friendly ? c : null;
