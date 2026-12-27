@@ -2391,7 +2391,7 @@ function App() {
   }, []);
   const genderMap = {};
   (roster || []).forEach((r) => { if (r.gender === "M" || r.gender === "F") genderMap[r.id] = r.gender; });
-  const genderOf = (id) => genderMap[id] || "";
+  const genderOf = (id) => genderMap[id] || "M"; // 성별을 안 정한 사람은 남성으로 봐요 (기본값)
   // 이번 판의 복식 종류 (자동 순환이면 판 순서대로 일반 → 여복 → 혼복 …)
   function typeForRound(offset) {
     const m = gmodeRef.current;
@@ -7722,7 +7722,7 @@ function App() {
             return (<ErrorBoundary>
               {(() => {
                 const att = players;
-                const nF = att.filter((p) => genderOf(p.id) === "F").length, nM = att.filter((p) => genderOf(p.id) === "M").length, nU = att.length - nF - nM;
+                const nF = att.filter((p) => genderOf(p.id) === "F").length, nM = att.length - nF, nU = 0;
                 const OPTS = [["general", "🎲 일반 랜덤"], ["women", "👩 여자복식"], ["mixed", "👫 혼합복식"], ["cycle", "🔄 자동 순환"]];
                 const setG = (m) => { if (!adminOn) { tryAdminUnlock(); return; } colDoc("gendermode").set({ mode: m }).catch(() => {}); };
                 const warn = gmode === "women" ? (nF < 4 ? "여성 참석자가 4명 미만이라 일반 매칭으로 진행돼요." : null) : (gmode === "mixed" || gmode === "cycle") ? (nF < 2 || nM < 2 ? "남녀가 각각 2명 이상이어야 혼합복식이 돼요. 모자라면 일반 매칭으로 진행돼요." : null) : null;

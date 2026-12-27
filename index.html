@@ -136,7 +136,7 @@ function App() {
   const { roster, ready: rosterReady } = useRoster();
   const [loginInput, setLoginInput] = React.useState("");
   const [signupLevel, setSignupLevel] = React.useState("초보");
-  const [signupGender, setSignupGender] = React.useState("");
+  const [signupGender, setSignupGender] = React.useState("M");
   const [showMySettings, setShowMySettings] = React.useState(false);
   const [showLoginModal, setShowLoginModal] = React.useState(false);
   const [loginMsg, setLoginMsg] = React.useState("");
@@ -570,7 +570,6 @@ function App() {
                         {window.LEVELS.map((lv) => (<option key={lv} value={lv}>{lv}</option>))}
                       </select>
                       <select value={signupGender} onChange={(e) => setSignupGender(e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-2 bg-white">
-                        <option value="">성별</option>
                         <option value="M">남성</option>
                         <option value="F">여성</option>
                       </select>
@@ -720,8 +719,7 @@ function App() {
                         <option key={lv} value={lv}>{lv}</option>
                       ))}
                     </select>
-                    <select value={(me && me.gender) || ""} onChange={(e) => updateMyGender(e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-1.5">
-                      <option value="">성별 미입력</option>
+                    <select value={(me && me.gender) || "M"} onChange={(e) => updateMyGender(e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-1.5">
                       <option value="M">남성</option>
                       <option value="F">여성</option>
                     </select>
@@ -801,7 +799,6 @@ function App() {
                 ))}
               </select>
               <select value={signupGender} onChange={(e) => setSignupGender(e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-1.5">
-                <option value="">성별</option>
                 <option value="M">남성</option>
                 <option value="F">여성</option>
               </select>

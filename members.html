@@ -170,7 +170,7 @@ function App() {
     setSocialFilter((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   }
   const [bulkText, setBulkText] = React.useState("");
-  const [bulkGender, setBulkGender] = React.useState("");
+  const [bulkGender, setBulkGender] = React.useState("M");
   const [addMsg, setAddMsg] = React.useState("");
   const [pending, setPending] = React.useState([]);
 
@@ -358,7 +358,7 @@ function App() {
                           <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                             <GradeBadge grade={m.grade} />
                             {m.level && <MiniTag>{m.level}</MiniTag>}
-                            <MiniTag>{m.gender === "M" ? "남" : m.gender === "F" ? "여" : "성별?"}</MiniTag>
+                            <MiniTag>{m.gender === "F" ? "여" : "남"}</MiniTag>
                           </div>
                           {(() => {
                             const st = computeAttendanceStats(m.id, checkinlog, allSessionDates);
@@ -395,8 +395,7 @@ function App() {
                             <option key={gr.key} value={gr.key}>{gr.emoji} {gr.key}</option>
                           ))}
                         </select>
-                        <select value={m.gender || ""} onChange={(e) => updateGender(m.id, e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-1.5">
-                          <option value="">성별 미입력</option>
+                        <select value={m.gender || "M"} onChange={(e) => updateGender(m.id, e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-1.5">
                           <option value="M">남성</option>
                           <option value="F">여성</option>
                         </select>
@@ -448,7 +447,6 @@ function App() {
           <div className="flex items-center gap-2 mb-2">
             <span className="text-[11px] text-stone-400 shrink-0">이번에 추가하는 사람 성별</span>
             <select value={bulkGender} onChange={(e) => setBulkGender(e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-1.5">
-              <option value="">나중에 입력</option>
               <option value="M">남성</option>
               <option value="F">여성</option>
             </select>
