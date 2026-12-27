@@ -1201,8 +1201,8 @@ function BoardStep({ side, cn, live, shown, setScore }) {
   const cur = shown(cn, "live", side, side === "A" ? live.scoreA : live.scoreB);
   return (
     <div className="flex-1 rounded-xl py-2 px-1 text-center" style={{ backgroundColor: side === "A" ? "#EEF4FF" : "#FFF1EE" }}>
-      <p className="text-[10px] font-bold" style={{ color: side === "A" ? "var(--bc-blue)" : "#D9543F" }}>{side}팀</p>
-      <div className="flex items-center justify-center gap-1.5 mt-0.5">
+      <p className="text-[10px] font-bold" style={{ color: side === "A" ? "var(--bc-blue)" : "#D9543F" }}>{side}팀{live.scoreLocked ? " 🔒" : ""}</p>
+      <div className="flex items-center justify-center gap-1.5 mt-0.5" style={live.scoreLocked ? { opacity: 0.45, pointerEvents: "none" } : {}}>
         <button onClick={() => setScore(cn, "live", side, cur - 1)} className="w-9 h-9 rounded-full bg-white border border-stone-200 text-lg font-black text-stone-500 tap-scale">−</button>
         <ScorePick value={cur} onPick={(n) => setScore(cn, "live", side, n)} big />
         <button onClick={() => setScore(cn, "live", side, cur + 1)} className="w-9 h-9 rounded-full text-lg font-black text-white tap-scale" style={{ backgroundColor: side === "A" ? "var(--bc-blue)" : "#E8604F" }}>＋</button>
@@ -1211,7 +1211,7 @@ function BoardStep({ side, cn, live, shown, setScore }) {
   );
 }
 
-function BoardRow({ label, color, t, note, ctl, myId, shown, setScore }) {
+function BoardRow({ label, color, t, note, ctl, myId, shown, setScore, lockFn }) {
   const nmj = (x) => (x || []).map((p) => p.name).join(" · ");
   const mine = (x) => !!myId && (x || []).some((p) => p.id === myId);
   return (
@@ -1223,7 +1223,7 @@ function BoardRow({ label, color, t, note, ctl, myId, shown, setScore }) {
         <span style={mine(t.teamB) ? { color: "var(--bc-blue)" } : {}}>{nmj(t.teamB)}</span>
       </p>
       {ctl && (
-        <div className="flex gap-2 mt-1.5">
+        <div className="flex gap-2 mt-1.5" style={t.scoreLocked ? { opacity: 0.45, pointerEvents: "none" } : {}}>
           {["A", "B"].map((side) => {
             const n = shown(ctl.cn, ctl.key, side, side === "A" ? t.scoreA : t.scoreB);
             return (
@@ -1236,6 +1236,9 @@ function BoardRow({ label, color, t, note, ctl, myId, shown, setScore }) {
             );
           })}
         </div>
+      )}
+      {ctl && lockFn && (
+        <button onClick={() => lockFn(ctl.cn, ctl.key)} className="mt-1.5 w-full rounded-lg py-1.5 text-[11px] font-bold border" style={t.scoreLocked ? { backgroundColor: "#DCFCE7", color: "#15803D", borderColor: "#86EFAC" } : { backgroundColor: "#fff", color: "#475569", borderColor: "#CBD5E1" }}>{t.scoreLocked ? "🔒 점수 확정됨 · 눌러서 수정" : "✅ 입력 확정"}</button>
       )}
     </div>
   );
@@ -5753,6 +5756,7 @@ function App() {
   const dirtyScoreFieldsRef = useRef({}); // 아직 서버에 저장 안 된(타이핑 중인) 점수 칸 표시 — 실시간 동기화가 이 값을 안 덮어쓰게 해줘요
   function updateScore(courtNum, side, value) {
     if (!adminOn) { tryAdminUnlock(); return; } // 점수 입력은 운영진만
+    if (courtMatches[courtNum] && courtMatches[courtNum].scoreLocked) return; // 확정된 점수는 못 바꿔요
     if (!/^\d{0,2}$/.test(value)) return;
     setCourtMatches((prev) => {
       const m = prev[courtNum];
@@ -5865,8 +5869,29 @@ function App() {
   }, [courtMatches]);
 
   // 아직 시작 안 한 다음/다다음 경기에 점수를 미리 적어둬요 (경기가 시작되면 그 점수가 그대로 이어져요)
+  // ✅ 입력 확정: 점수만 잠가요 (경기 종료·기록·매칭은 그대로). 잠근 점수는 다시 풀기 전엔 못 바꿔요.
+  async function toggleScoreLock(cn, key) {
+    if (!adminOn) { tryAdminUnlock(); return; }
+    try {
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(REFS.courtmatches);
+        const cur = (snap.data() || {}).data || {};
+        const c = cur[cn];
+        if (!c) return;
+        const box = key === "live" ? c : c[key];
+        if (!box) return;
+        const nb = { ...box, scoreLocked: !box.scoreLocked };
+        const nc = key === "live" ? nb : { ...c, [key]: nb };
+        tx.set(REFS.courtmatches, { data: { ...cur, [cn]: nc } });
+      });
+    } catch (e) { appAlert("확정하지 못했어요. 다시 눌러주세요."); }
+  }
   async function setFutureScore(cn, key, side, n) {
     if (!adminOn) { tryAdminUnlock(); return; } // 점수 입력은 운영진만
+    {
+      const cc = courtMatches[cn];
+      if (cc && cc[key] && cc[key].scoreLocked) return; // 확정된 점수는 못 바꿔요
+    }
     const val = String(Math.max(0, Math.min(30, n)));
     const field = side === "A" ? "scoreA" : "scoreB";
     setCourtMatches((prev) => (prev[cn] && prev[cn][key] ? { ...prev, [cn]: { ...prev[cn], [key]: { ...prev[cn][key], [field]: val } } } : prev));
@@ -5875,7 +5900,7 @@ function App() {
         const snap = await tx.get(REFS.courtmatches);
         const cur = (snap.data() || {}).data || {};
         const c = cur[cn];
-        if (!c || !c[key]) return;
+        if (!c || !c[key] || c[key].scoreLocked) return;
         tx.set(REFS.courtmatches, { data: { ...cur, [cn]: { ...c, [key]: { ...c[key], [field]: val } } } });
       });
     } catch (e) {}
@@ -5891,6 +5916,7 @@ function App() {
     return (
       <div className="mt-2 space-y-2">
         <div className="flex gap-2"><BoardStep side="A" cn={cn} live={live} shown={shownScore} setScore={setBoardScore} /><BoardStep side="B" cn={cn} live={live} shown={shownScore} setScore={setBoardScore} /></div>
+        <button onClick={() => toggleScoreLock(cn, "live")} className="w-full rounded-lg py-1.5 text-[11px] font-bold border" style={live.scoreLocked ? { backgroundColor: "#DCFCE7", color: "#15803D", borderColor: "#86EFAC" } : { backgroundColor: "#fff", color: "#475569", borderColor: "#CBD5E1" }}>{live.scoreLocked ? "🔒 점수 확정됨 · 눌러서 수정" : "✅ 입력 확정"}</button>
         {pendingAutoFinish[cn] && (
           <div className="rounded-xl px-3 py-2 flex items-center justify-between gap-2" style={{ backgroundColor: "#FFFBEA", border: "1px solid #FFD54F" }}>
             <p className="text-xs font-semibold" style={{ color: "#B98900" }}>⏳ {autoFinishDelaySec}초 뒤 자동 종료돼요</p>
@@ -6021,7 +6047,7 @@ function App() {
         }
         const nx0 = cur.next || fillNext;
         const nx = (nx0 && courtNum <= numCourts)
-          ? { id: uid(), court: courtNum, teamA: nx0.teamA, teamB: nx0.teamB, scoreA: nx0.scoreA != null ? nx0.scoreA : "", scoreB: nx0.scoreB != null ? nx0.scoreB : "", done: false, date: todayStr(), startedAt: Date.now(), captainId: nx0.captainId || pickCaptain(nx0.teamA, nx0.teamB), ...(n2ok ? { next: n2fixed } : {}) }
+          ? { id: uid(), court: courtNum, teamA: nx0.teamA, teamB: nx0.teamB, scoreA: nx0.scoreA != null ? nx0.scoreA : "", scoreB: nx0.scoreB != null ? nx0.scoreB : "", scoreLocked: !!nx0.scoreLocked, done: false, date: todayStr(), startedAt: Date.now(), captainId: nx0.captainId || pickCaptain(nx0.teamA, nx0.teamB), ...(n2ok ? { next: n2fixed } : {}) }
           : fin;
         claimedNext = nx;
         tx.set(REFS.courtmatches, { data: { ...current, [courtNum]: nx } });
@@ -7759,10 +7785,10 @@ function App() {
                       <p className="text-base font-black text-stone-800">{cn}코트</p>
                       <span className="text-[11px] font-bold rounded-full px-2.5 py-1" style={live ? { backgroundColor: "#E7F8EC", color: "#15803D" } : { backgroundColor: "#F1F3F7", color: "#6C7A99" }}>{lockedCourts.includes(cn) ? "🔒 잠김" : live ? "🟢 경기중" : "빈 코트"}</span>
                     </div>
-                    {live && <div className="mt-2"><BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} label="🏸 지금" color="#F4F8FF" t={live} /></div>}
+                    {live && <div className="mt-2"><BoardRow lockFn={toggleScoreLock} myId={myId} shown={shownScore} setScore={setBoardScore} label="🏸 지금" color="#F4F8FF" t={live} /></div>}
                     {boardScoreControls(cn)}
-                    {nx && <div className="mt-2"><BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} label="⏭️ 다음" color="#FFF9E5" t={nx} note={live.next ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={adminOn && live.next ? { cn, key: "next" } : null} /></div>}
-                    {n2 && <div className="mt-1.5"><BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} label="🔮 다다음" color="#F6F6F9" t={n2} note={live.next2 ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={adminOn && live.next2 ? { cn, key: "next2" } : null} /></div>}
+                    {nx && <div className="mt-2"><BoardRow lockFn={toggleScoreLock} myId={myId} shown={shownScore} setScore={setBoardScore} label="⏭️ 다음" color="#FFF9E5" t={nx} note={live.next ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={adminOn && live.next ? { cn, key: "next" } : null} /></div>}
+                    {n2 && <div className="mt-1.5"><BoardRow lockFn={toggleScoreLock} myId={myId} shown={shownScore} setScore={setBoardScore} label="🔮 다다음" color="#F6F6F9" t={n2} note={live.next2 ? "확정" : "예상 · 확정되면 점수 입력 가능"} ctl={adminOn && live.next2 ? { cn, key: "next2" } : null} /></div>}
                     {adminOn && live && <button onClick={() => setMatchView("next")} className="mt-2 w-full rounded-xl py-1.5 text-[11px] font-semibold border" style={{ borderColor: "var(--bc-line)", color: "var(--bc-navy)" }}>✎ 지금·다음·다다음 사람 바꾸기</button>}
                   </div>
                 );
@@ -7771,7 +7797,7 @@ function App() {
                 <div className="bc-card p-4">
                   <p className="text-sm font-black text-stone-800">📋 이어서 시작할 경기 (대진표 순서)</p>
                   <div className="mt-2 space-y-1.5">
-                    {planList.map((q, i) => <BoardRow myId={myId} shown={shownScore} setScore={setBoardScore} key={q.id} label={i < numCourts ? `⏭️ 다음 ${i + 1}` : `🔮 다다음 ${i - numCourts + 1}`} color={i < numCourts ? "#FFF9E5" : "#F6F6F9"} t={q} note={`${q.round}R`} />)}
+                    {planList.map((q, i) => <BoardRow lockFn={toggleScoreLock} myId={myId} shown={shownScore} setScore={setBoardScore} key={q.id} label={i < numCourts ? `⏭️ 다음 ${i + 1}` : `🔮 다다음 ${i - numCourts + 1}`} color={i < numCourts ? "#FFF9E5" : "#F6F6F9"} t={q} note={`${q.round}R`} />)}
                   </div>
                 </div>
               )}

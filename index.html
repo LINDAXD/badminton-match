@@ -136,6 +136,7 @@ function App() {
   const { roster, ready: rosterReady } = useRoster();
   const [loginInput, setLoginInput] = React.useState("");
   const [signupLevel, setSignupLevel] = React.useState("초보");
+  const [signupGender, setSignupGender] = React.useState("");
   const [showMySettings, setShowMySettings] = React.useState(false);
   const [showLoginModal, setShowLoginModal] = React.useState(false);
   const [loginMsg, setLoginMsg] = React.useState("");
@@ -299,7 +300,7 @@ function App() {
         setLoginInput("");
         return;
       }
-      const req = { id: uid(), name, level: signupLevel, requestedAt: todayStr() };
+      const req = { id: uid(), name, level: signupLevel, requestedAt: todayStr(), ...(signupGender ? { gender: signupGender } : {}) };
       REFS.pending.set({ items: [...pending, req] }).catch(() => {});
       setLoginMsg("가입 신청됐어요! 관리자 승인 후 이 이름으로 바로 참여할 수 있어요. 🙏");
     }
@@ -310,6 +311,11 @@ function App() {
 
   function updateMyBirthday(birthday, birthYear) {
     const next = roster.map((m) => (m.id === myId ? { ...m, birthday, ...(birthYear ? { birthYear } : {}) } : m));
+    REFS.roster.set({ members: next }).catch(() => {});
+  }
+
+  function updateMyGender(gender) {
+    const next = roster.map((m) => (m.id === myId ? { ...m, gender } : m));
     REFS.roster.set({ members: next }).catch(() => {});
   }
 
@@ -523,7 +529,7 @@ function App() {
               function addNewMemberAndCheckin() {
                 const name = pickSearch.trim();
                 if (!name || exactExists) return;
-                const newMember = { id: uid(), name: name.normalize("NFC"), grade: "신입회원", joinedAt: todayStr(), birthday: "", level: signupLevel };
+                const newMember = { id: uid(), name: name.normalize("NFC"), grade: "신입회원", joinedAt: todayStr(), birthday: "", level: signupLevel, ...(signupGender ? { gender: signupGender } : {}) };
                 REFS.roster.set({ members: [...roster, newMember] }).catch(() => {});
                 pickMember(newMember);
                 setPickSearch("");
@@ -562,6 +568,11 @@ function App() {
                     <div className="flex items-center gap-2">
                       <select value={signupLevel} onChange={(e) => setSignupLevel(e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-2 bg-white">
                         {window.LEVELS.map((lv) => (<option key={lv} value={lv}>{lv}</option>))}
+                      </select>
+                      <select value={signupGender} onChange={(e) => setSignupGender(e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-2 bg-white">
+                        <option value="">성별</option>
+                        <option value="M">남성</option>
+                        <option value="F">여성</option>
                       </select>
                       <button
                         onClick={addNewMemberAndCheckin}
@@ -709,6 +720,11 @@ function App() {
                         <option key={lv} value={lv}>{lv}</option>
                       ))}
                     </select>
+                    <select value={(me && me.gender) || ""} onChange={(e) => updateMyGender(e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-1.5">
+                      <option value="">성별 미입력</option>
+                      <option value="M">남성</option>
+                      <option value="F">여성</option>
+                    </select>
                   </div>
                   <div className="flex items-center gap-3">
                     <button onClick={changeMyPin} className="text-[11px] text-stone-400 underline underline-offset-2">
@@ -783,6 +799,11 @@ function App() {
                 {window.LEVELS.map((lv) => (
                   <option key={lv} value={lv}>{lv}</option>
                 ))}
+              </select>
+              <select value={signupGender} onChange={(e) => setSignupGender(e.target.value)} className="text-xs border border-stone-200 rounded-lg px-2 py-1.5">
+                <option value="">성별</option>
+                <option value="M">남성</option>
+                <option value="F">여성</option>
               </select>
             </div>
             {loginMsg && (
