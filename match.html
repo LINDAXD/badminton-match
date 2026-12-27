@@ -3995,7 +3995,7 @@ function App() {
 
   // 결과 없이 여러 라운드를 한꺼번에 시뮬레이션해요 — 판수 균등(적게 친 사람 먼저), 파트너/상대 중복 최소화, 팀 실력 밸런스를 그대로 써요.
   function buildPreview() { setPreviewData(simulateRounds()); }
-  function simulateRounds() {
+  function simulateRounds(nRounds) {
     const base = players.filter((p) => !restWish[p.id] && !leftEarly[p.id] && !excluded.includes(p.id));
     if (base.length < 4) return [];
     // 오늘 이미 친 판수 + 지금 연속으로 몇 판째 뛰는 중인지(streak)를 반영해요 — 결과가 쌓일수록 쉬던 사람이 먼저 들어가고, 3연속은 안 나와요
@@ -4006,7 +4006,7 @@ function App() {
     let h = { partner: { ...hist.partner }, opponent: { ...hist.opponent } };
     const courts = Math.max(1, Math.min(numCourts, Math.floor(sim.length / 4)));
     const rounds = [];
-    for (let i = 0; i < previewRounds; i++) {
+    for (let i = 0; i < (nRounds || previewRounds); i++) {
       const { matches, resting } = generateRound(sim, courts, h, new Set(), skillOf, tp, to);
       rounds.push({ matches, resting });
       const nh = { partner: { ...h.partner }, opponent: { ...h.opponent } };
@@ -4896,6 +4896,32 @@ function App() {
       appAlert("대진표 등록에 실패했어요. 다시 시도해주세요.");
     }
   }
+  // 🎯 3게임 세트: 라운드 3개(코트마다 3게임)를 한 번에 짜서 대진표로 고정해요. 세트가 끝나기 전엔 사람·매칭이 안 바뀌고,
+  // 3게임이 끝나 "반영"하면 최신 실력점수·게임 수로 새 3게임 세트를 짜요. (누가 몇 번 뛰는지는 라운드마다 게임 수가 적은 사람·오래 쉰 사람 순으로 정해요)
+  async function startNewSet(auto) {
+    if (!adminOn) { tryAdminUnlock(); return false; }
+    const rounds = simulateRounds(3);
+    if (!rounds.length) { if (!auto) appAlert("참석자가 4명 이상이어야 짤 수 있어요."); return false; }
+    if (!auto && !(await appConfirm("새 3게임 세트를 짤까요?\n지금 하고 있는 경기는 그대로 두고, 그 뒤에 이어질 3게임을 새로 짜요. (예약돼 있던 다음·다다음 경기는 새 세트로 바뀌어요)"))) return false;
+    const queue = [];
+    rounds.forEach((r, i) => r.matches.forEach((mm) => queue.push({ id: uid(), round: i + 1, teamA: mm.teamA.map((p) => ({ id: p.id, name: p.name })), teamB: mm.teamB.map((p) => ({ id: p.id, name: p.name })) })));
+    try {
+      await db.runTransaction(async (tx) => {
+        const cSnap = await tx.get(REFS.courtmatches);
+        const current = (cSnap.data() || {}).data || {};
+        const cleaned = {};
+        Object.entries(current).forEach(([cn, m]) => {
+          if (m && (m.next || m.next2)) { const { next: _n, next2: _n2, ...rest } = m; cleaned[cn] = rest; } else cleaned[cn] = m;
+        });
+        tx.set(REFS.courtmatches, { data: cleaned });
+        tx.set(PLAN_REF, { date: todayStr(), queue });
+      });
+      return true;
+    } catch (e) {
+      if (!auto) appAlert("새 3게임 세트를 짜지 못했어요. 다시 시도해주세요.");
+      return false;
+    }
+  }
   async function clearPlan() {
     if (!(await appConfirm("남은 대진표를 지울까요? (이미 시작한 경기는 그대로예요)"))) return;
     PLAN_REF.set({ date: null, queue: [] }).catch(() => {});
@@ -4982,8 +5008,9 @@ function App() {
         tx.set(colDoc("batch"), { on: !!d.on, items: (d.items || []).filter((x) => !done.has(x.matchId)) });
       });
       setBatchBusy(false);
-      await reshuffleNextGames();
-      appAlert(`✅ ${items.length}경기를 반영했어요. 새 3게임을 짰어요.`);
+      const okSet = await startNewSet(true);
+      if (!okSet) await reshuffleNextGames();
+      appAlert(`✅ ${items.length}경기를 반영했어요. 새 3게임 세트를 짰어요.`);
     } catch (e) {
       setBatchBusy(false);
       appAlert("반영 중 오류: " + (e && e.message ? e.message : String(e)) + "\n(이미 반영된 경기는 대기에서 빠졌는지 확인해주세요)");
@@ -7698,6 +7725,9 @@ function App() {
                         </div>
                       ))}
                     </div>
+                  )}
+                  {adminOn && (
+                    <button onClick={() => startNewSet(false)} className="mt-3 w-full rounded-xl py-2.5 text-xs font-bold border" style={{ borderColor: "#2B63D9", color: "#2B63D9", backgroundColor: "#F5F8FF" }}>🎯 새 3게임 세트 짜기 {planActive ? `(남은 ${plan.queue.length}경기)` : ""}</button>
                   )}
                   {adminOn && batch.items.length > 0 && (
                     <button onClick={commitBatch} disabled={batchBusy} className="mt-3 w-full rounded-xl py-3 text-sm font-black text-white disabled:opacity-50" style={{ backgroundColor: "#E8604F" }}>{batchBusy ? "반영 중..." : `✅ ${batch.items.length}경기 반영하고 새 3게임 짜기`}</button>
