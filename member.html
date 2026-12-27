@@ -132,6 +132,7 @@ function MatchTab({ data, q }) {
   const inTeams = (c) => [...c.teamA, ...c.teamB].some((n) => n.includes(q));
   const nx = (c) => c.next || c.nextPred;
   const inNext = (c) => nx(c) && [...nx(c).teamA, ...nx(c).teamB].some((n) => n.includes(q));
+  const futScore = (x) => (x && x.scoreA !== "" && x.scoreA != null && x.scoreB !== "" && x.scoreB != null ? <span className="scorefont font-bold ml-2 px-2 py-0.5 rounded-lg bg-white border border-stone-200 whitespace-nowrap">{x.scoreA} : {x.scoreB}</span> : null);
   const inNext2 = (c) => c.next2 && [...c.next2.teamA, ...c.next2.teamB].some((n) => n.includes(q));
   const mine = hasQ ? courts.filter((c) => inTeams(c) || inNext(c) || inNext2(c)) : [];
   return (
@@ -218,12 +219,14 @@ function MatchTab({ data, q }) {
               <div className="mt-3 rounded-xl px-3 py-2 border text-xs text-stone-700" style={{ borderColor: "var(--bc-line)", backgroundColor: c.next ? "#FEF9C3" : "#F1F5F9" }}>
                 <span className="font-bold" style={{ color: "var(--bc-navy)" }}>{c.next ? "⏭️ 다음 경기 " : "🔮 다음 경기(예상) "}</span>
                 {nx(c).teamA.join(" + ")} <span className="text-stone-400">vs</span> {nx(c).teamB.join(" + ")}
+                {c.next && futScore(c.next)}
               </div>
             )}
             {c.next2 && (
               <div className="mt-2 rounded-xl px-3 py-2 border text-xs text-stone-700" style={{ borderColor: "var(--bc-line)", backgroundColor: "#FEF9C3" }}>
                 <span className="font-bold" style={{ color: "var(--bc-navy)" }}>⏭️⏭️ 다다음 경기 </span>
                 {c.next2.teamA.join(" + ")} <span className="text-stone-400">vs</span> {c.next2.teamB.join(" + ")}
+                {futScore(c.next2)}
               </div>
             )}
           </div>
